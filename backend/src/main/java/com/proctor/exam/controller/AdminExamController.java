@@ -274,6 +274,17 @@ public class AdminExamController {
     }
 
     /**
+     * Non-invasive live analytics summary: attended count, top completed leaderboard, and language popularity
+     */
+    @GetMapping("/{examId}/analytics-summary")
+    public ExamLiveAnalyticsResponse getExamLiveAnalytics(
+            @PathVariable Long examId,
+            Authentication auth) {
+        return examAdminService.getExamLiveAnalytics(
+                examId, auth != null ? auth.getName() : "admin");
+    }
+
+    /**
      * Re-grant exam/class access to a single student (e.g. after session termination or reaching strike limits).
      */
     @PostMapping("/{examId}/students/{studentEmail}/regrant-access")

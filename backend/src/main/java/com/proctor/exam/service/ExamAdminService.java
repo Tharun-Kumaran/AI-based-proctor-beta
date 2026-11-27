@@ -2162,6 +2162,206 @@ public class ExamAdminService {
         return regrantStudentAccess(attempt.getExam().getId(), attempt.getStudentEmail(), staffEmail, reason);
     }
 
+    /**
+     * Real-time non-invasive analytics summary for live/production exams:
+     * - Attendance metrics: Total attended, in-progress, completed, not started
+     * - Language breakdown: Most popular programming language and percentage breakdown
+     * - Top completed students leaderboard with preferred language
+     */
+    @Transactional(readOnly = true)
+    public ExamLiveAnalyticsResponse getExamLiveAnalytics(Long examId, String staffEmail) {
+        Exam baseExam = getById(examId);
+        verifyExamAccess(baseExam, staffEmail);
+
+        boolean isProf = isProfessorUser(staffEmail);
+
+        List<ExamLiveAnalyticsResponse.TopCompletedStudent> rawStudents = new ArrayList<>();
+        int totalAssigned = 0;
+        int totalAttended = 0;
+        int totalCompleted = 0;
+        int totalInProgress = 0;
+
+        List<Long> attemptIds = new ArrayList<>();
+        Map<Long, String> attemptToRegMap = new HashMap<>();
+
+        if (isProf) {
+            ProfessorStudentReportResponse rep = getProfessorStudentReport(examId, staffEmail);
+            totalAssigned = rep.students().size();
+            for (ProfessorStudentReportItem item : rep.students()) {
+                boolean attended = item.attemptId() != null || item.completedQuestions() > 0 || (item.attemptStatus() != null && !item.attemptStatus().isBlank());
+                if (attended) {
+                    totalAttended++;
+                    if ("IN_PROGRESS".equalsIgnoreCase(item.attemptStatus())) {
+                        totalInProgress++;
+                    }
+                }
+                if (item.totalQuestions() > 0 && item.incompleteQuestions() == 0) {
+                    totalCompleted++;
+                } else if ("SUBMITTED".equalsIgnoreCase(item.attemptStatus())) {
+                    totalCompleted++;
+                }
+
+                if (item.attemptId() != null) {
+                    attemptIds.add(item.attemptId());
+                    attemptToRegMap.put(item.attemptId(), item.registerNumber());
+                }
+
+                rawStudents.add(new ExamLiveAnalyticsResponse.TopCompletedStudent(
+                        item.registerNumber(),
+                        item.name(),
+                        baseExam.getSubject() != null ? baseExam.getSubject() : "General",
+                        baseExam.getAssignedProfessorName() != null ? baseExam.getAssignedProfessorName() : "Assigned Faculty",
+                        item.completedQuestions(),
+                        item.totalQuestions(),
+                        item.score() != null ? item.score().doubleValue() : null,
+                        item.attemptStatus(),
+                        "N/A"
+                ));
+            }
+        } else {
+            CoordinatorStudentReportResponse rep = getCoordinatorStudentReport(examId, staffEmail);
+            totalAssigned = rep.students().size();
+            for (CoordinatorStudentReportItem item : rep.students()) {
+                boolean attended = item.attemptId() != null || item.completedQuestions() > 0 || (item.attemptStatus() != null && !item.attemptStatus().isBlank());
+                if (attended) {
+                    totalAttended++;
+                    if ("IN_PROGRESS".equalsIgnoreCase(item.attemptStatus())) {
+                        totalInProgress++;
+                    }
+                }
+                if (item.totalQuestions() > 0 && item.incompleteQuestions() == 0) {
+                    totalCompleted++;
+                } else if ("SUBMITTED".equalsIgnoreCase(item.attemptStatus())) {
+                    totalCompleted++;
+                }
+
+                if (item.attemptId() != null) {
+                    attemptIds.add(item.attemptId());
+                    attemptToRegMap.put(item.attemptId(), item.registerNumber());
+                }
+
+                rawStudents.add(new ExamLiveAnalyticsResponse.TopCompletedStudent(
+                        item.registerNumber(),
+                        item.name(),
+                        item.department() != null ? item.department() : (baseExam.getSubject() != null ? baseExam.getSubject() : "General"),
+                        item.profName() != null ? item.profName() : "Faculty",
+                        item.completedQuestions(),
+                        item.totalQuestions(),
+                        item.score() != null ? item.score().doubleValue() : null,
+                        item.attemptStatus(),
+                        "N/A"
+                ));
+            }
+        }
+
+        int totalNotStarted = Math.max(0, totalAssigned - totalAttended);
+        double attendanceRate = totalAssigned > 0
+                ? Math.round((double) totalAttended / totalAssigned * 1000.0) / 10.0
+                : 0.0;
+
+        Map<String, Long> langCounts = new LinkedHashMap<>();
+        Map<String, Map<String, Integer>> studentLangMap = new HashMap<>();
+
+        if (!attemptIds.isEmpty()) {
+            List<ExamAnswer> answers = answerRepository.findByAttemptIdIn(attemptIds);
+            for (ExamAnswer ans : answers) {
+                String rawLang = ans.getCodeLanguage();
+                if (rawLang != null && !rawLang.isBlank()) {
+                    String norm = normalizeLanguage(rawLang);
+                    langCounts.put(norm, langCounts.getOrDefault(norm, 0L) + 1);
+
+                    Long attId = ans.getAttempt() != null ? ans.getAttempt().getId() : null;
+                    if (attId != null && attemptToRegMap.containsKey(attId)) {
+                        String reg = attemptToRegMap.get(attId);
+                        studentLangMap.computeIfAbsent(reg, k -> new HashMap<>())
+                                .merge(norm, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+
+        long totalCodeSubmissions = langCounts.values().stream().mapToLong(Long::longValue).sum();
+
+        List<ExamLiveAnalyticsResponse.LanguageStat> languageBreakdown = new ArrayList<>();
+        String mostlyUsedLanguage = "No code submissions yet";
+
+        if (totalCodeSubmissions > 0) {
+            List<Map.Entry<String, Long>> sortedLangs = langCounts.entrySet().stream()
+                    .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
+                    .toList();
+
+            for (Map.Entry<String, Long> entry : sortedLangs) {
+                double pct = Math.round((double) entry.getValue() / totalCodeSubmissions * 1000.0) / 10.0;
+                languageBreakdown.add(new ExamLiveAnalyticsResponse.LanguageStat(entry.getKey(), entry.getValue(), pct));
+            }
+
+            Map.Entry<String, Long> topLang = sortedLangs.get(0);
+            double topPct = Math.round((double) topLang.getValue() / totalCodeSubmissions * 1000.0) / 10.0;
+            mostlyUsedLanguage = topLang.getKey() + " (" + topPct + "%)";
+        }
+
+        List<ExamLiveAnalyticsResponse.TopCompletedStudent> sortedTopStudents = rawStudents.stream()
+                .filter(s -> s.completedQuestions() > 0)
+                .sorted((a, b) -> {
+                    int c = Integer.compare(b.completedQuestions(), a.completedQuestions());
+                    if (c != 0) return c;
+                    double sa = a.score() != null ? a.score() : 0.0;
+                    double sb = b.score() != null ? b.score() : 0.0;
+                    return Double.compare(sb, sa);
+                })
+                .limit(10)
+                .map(s -> {
+                    String prefLang = "N/A";
+                    Map<String, Integer> userLangs = studentLangMap.get(s.registerNumber());
+                    if (userLangs != null && !userLangs.isEmpty()) {
+                        prefLang = userLangs.entrySet().stream()
+                                .max(Map.Entry.comparingByValue())
+                                .map(Map.Entry::getKey)
+                                .orElse("N/A");
+                    }
+                    return new ExamLiveAnalyticsResponse.TopCompletedStudent(
+                            s.registerNumber(),
+                            s.name(),
+                            s.department(),
+                            s.professorName(),
+                            s.completedQuestions(),
+                            s.totalQuestions(),
+                            s.score(),
+                            s.attemptStatus(),
+                            prefLang
+                    );
+                })
+                .toList();
+
+        return new ExamLiveAnalyticsResponse(
+                baseExam.getId(),
+                baseExam.getName(),
+                totalAssigned,
+                totalAttended,
+                totalCompleted,
+                totalInProgress,
+                totalNotStarted,
+                attendanceRate,
+                mostlyUsedLanguage,
+                (int) totalCodeSubmissions,
+                languageBreakdown,
+                sortedTopStudents
+        );
+    }
+
+    private static String normalizeLanguage(String lang) {
+        if (lang == null || lang.isBlank()) return "Unknown";
+        String l = lang.trim().toLowerCase();
+        return switch (l) {
+            case "python", "py" -> "Python";
+            case "java" -> "Java";
+            case "cpp", "c++" -> "C++";
+            case "c" -> "C";
+            case "javascript", "js" -> "JavaScript";
+            default -> Character.toUpperCase(l.charAt(0)) + (l.length() > 1 ? l.substring(1) : "");
+        };
+    }
+
     private static String truncate(String text, int maxLen) {
         if (text == null) return "";
         return text.length() <= maxLen ? text : text.substring(0, maxLen) + "…";

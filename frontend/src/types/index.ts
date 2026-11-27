@@ -465,5 +465,38 @@ export interface UnifiedAuthResponse {
   availableRoles?: string[];
 }
 
+export interface LanguageStat {
+  language: string;
+  count: number;
+  percentage: number;
+}
+
+export interface TopCompletedStudent {
+  registerNumber: string;
+  name: string;
+  department?: string;
+  professorName?: string;
+  completedQuestions: number;
+  totalQuestions: number;
+  score?: number | null;
+  attemptStatus?: string;
+  primaryLanguage?: string;
+}
+
+export interface ExamLiveAnalyticsResponse {
+  examId: number;
+  examName: string;
+  totalAssigned: number;
+  totalAttended: number;
+  totalCompleted: number;
+  totalInProgress: number;
+  totalNotStarted: number;
+  attendanceRate: number;
+  mostlyUsedLanguage: string;
+  totalCodeSubmissions: number;
+  languageBreakdown: LanguageStat[];
+  topCompletedStudents: TopCompletedStudent[];
+}
+
 
 

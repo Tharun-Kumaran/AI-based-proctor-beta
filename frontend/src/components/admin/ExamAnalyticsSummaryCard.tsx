@@ -34,6 +34,268 @@ export default function ExamAnalyticsSummaryCard({ examId }: Props) {
     fetchAnalytics();
   }, [examId]);
 
+  function exportToPdf() {
+    if (!data) return;
+
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      alert("Popup blocked! Please allow popups for this site to generate and print the PDF report.");
+      return;
+    }
+
+    const languageRows = data.languageBreakdown.map((l) => `
+      <tr style="border-bottom: 1px solid #e2e8f0;">
+        <td style="padding: 8px 12px; font-weight: bold; color: #0f172a; border-right: 1px solid #e2e8f0;">${l.language}</td>
+        <td style="padding: 8px 12px; text-align: center; font-family: monospace; font-weight: bold; border-right: 1px solid #e2e8f0;">${l.count}</td>
+        <td style="padding: 8px 12px; text-align: center; font-weight: 700; color: #4338ca; border-right: 1px solid #e2e8f0;">${l.percentage}%</td>
+        <td style="padding: 8px 12px; width: 40%;">
+          <div style="background: #e2e8f0; height: 10px; border-radius: 5px; overflow: hidden; width: 100%;">
+            <div style="background: #4f46e5; height: 100%; width: ${l.percentage}%;"></div>
+          </div>
+        </td>
+      </tr>
+    `).join("");
+
+    const studentRows = data.topCompletedStudents.map((st, idx) => `
+      <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : ''}">
+        <td style="padding: 8px 10px; text-align: center; font-weight: bold; color: #475569; border-right: 1px solid #e2e8f0;">#${idx + 1}</td>
+        <td style="padding: 8px 12px; font-family: monospace; font-weight: bold; color: #0f172a; border-right: 1px solid #e2e8f0;">${st.registerNumber}</td>
+        <td style="padding: 8px 12px; font-weight: 600; color: #1e293b; border-right: 1px solid #e2e8f0;">${st.name}</td>
+        <td style="padding: 8px 12px; color: #334155; border-right: 1px solid #e2e8f0;">${st.department || "—"}</td>
+        <td style="padding: 8px 12px; text-align: center; font-weight: 800; color: #15803d; border-right: 1px solid #e2e8f0;">${st.completedQuestions} / ${st.totalQuestions}</td>
+        <td style="padding: 8px 12px; text-align: center; font-weight: 700; color: #4338ca; border-right: 1px solid #e2e8f0;">${st.score != null ? st.score : "—"}</td>
+        <td style="padding: 8px 12px; text-align: center; font-weight: bold; color: #0f172a;">${st.primaryLanguage || "N/A"}</td>
+      </tr>
+    `).join("");
+
+    const fullHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${data.examName} - Live Participation & Analytics Report</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm 14mm;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      margin: 0;
+      padding: 12px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .header {
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    .title {
+      font-size: 19px;
+      font-weight: 900;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: -0.5px;
+    }
+    .subtitle {
+      font-size: 13px;
+      font-weight: 600;
+      color: #4338ca;
+      margin-top: 3px;
+    }
+    .meta {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .card-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .card-value {
+      font-size: 18px;
+      font-weight: 900;
+      color: #0f172a;
+      margin-top: 2px;
+      font-family: monospace;
+    }
+    .card-sub {
+      font-size: 10px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 18px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      border: 1px solid #cbd5e1;
+      margin-bottom: 16px;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 0.5px;
+      padding: 8px 10px;
+      border-right: 1px solid #334155;
+      text-align: left;
+    }
+    th:last-child {
+      border-right: none;
+    }
+    .footer {
+      margin-top: 24px;
+      padding-top: 8px;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">Live Exam Participation & Analytics Report</div>
+      <div class="subtitle">Exam / Class: ${data.examName} (ID: ${data.examId})</div>
+      <div class="meta">Generated: ${new Date().toLocaleString()} &bull; AI Proctoring & Examination System</div>
+    </div>
+    <div style="text-align: right;">
+      <span style="display: inline-block; background: #e0e7ff; color: #3730a3; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 11px; border: 1px solid #c7d2fe;">
+        STATUS: LIVE ACTIVE
+      </span>
+    </div>
+  </div>
+
+  <!-- Attendance & Participation Summary KPI Cards -->
+  <div class="summary-grid">
+    <div class="card" style="border-left: 4px solid #4f46e5;">
+      <div class="card-label">Total Attended</div>
+      <div class="card-value">${data.totalAttended} <span style="font-size: 12px; font-weight: normal; color: #64748b;">/ ${data.totalAssigned}</span></div>
+      <div class="card-sub" style="font-weight: bold; color: #15803d;">${data.attendanceRate}% Participation Rate</div>
+    </div>
+    <div class="card" style="border-left: 4px solid #16a34a;">
+      <div class="card-label">Completed</div>
+      <div class="card-value" style="color: #16a34a;">${data.totalCompleted}</div>
+      <div class="card-sub">Finished all questions</div>
+    </div>
+    <div class="card" style="border-left: 4px solid #2563eb;">
+      <div class="card-label">In-Progress</div>
+      <div class="card-value" style="color: #2563eb;">${data.totalInProgress}</div>
+      <div class="card-sub">Actively writing now</div>
+    </div>
+    <div class="card" style="border-left: 4px solid #d97706;">
+      <div class="card-label">Most Used Language</div>
+      <div class="card-value" style="font-size: 15px; color: #b45309;">${data.mostlyUsedLanguage}</div>
+      <div class="card-sub">${data.totalCodeSubmissions} code submissions</div>
+    </div>
+  </div>
+
+  <!-- Programming Languages Section -->
+  <div class="section-title">
+    <span>Programming Language Distribution</span>
+    <span style="font-size: 10px; color: #64748b; font-weight: 600;">Total Code Submissions: ${data.totalCodeSubmissions}</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 150px;">Language</th>
+        <th style="text-align: center; width: 120px;">Submissions</th>
+        <th style="text-align: center; width: 120px;">Percentage Share</th>
+        <th>Visual Ratio</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${languageRows || '<tr><td colspan="4" style="text-align: center; padding: 12px; color: #64748b;">No coding submissions recorded yet.</td></tr>'}
+    </tbody>
+  </table>
+
+  <!-- Top Completed Students Leaderboard -->
+  <div class="section-title">
+    <span>Top Completed Students Leaderboard</span>
+    <span style="font-size: 10px; color: #64748b; font-weight: 600;">Ranked by Questions Completed & Score</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align: center; width: 45px;">Rank</th>
+        <th style="width: 140px;">Register Number</th>
+        <th>Student Name</th>
+        <th>Department</th>
+        <th style="text-align: center; width: 90px;">Completed</th>
+        <th style="text-align: center; width: 80px;">Score</th>
+        <th style="text-align: center; width: 100px;">Primary Lang</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${studentRows || '<tr><td colspan="7" style="text-align: center; padding: 12px; color: #64748b;">No students have completed questions yet.</td></tr>'}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <div>AI Exam & Proctoring Portal &bull; Confidential Executive Report</div>
+    <div>Page 1 of 1</div>
+  </div>
+
+  <script>
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        window.focus();
+        window.print();
+      }, 300);
+    });
+  </script>
+</body>
+</html>`;
+
+    printWindow.document.open();
+    printWindow.document.write(fullHtml);
+    printWindow.document.close();
+  }
+
   if (loading && !data) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs animate-pulse">
@@ -89,15 +351,25 @@ export default function ExamAnalyticsSummaryCard({ examId }: Props) {
             &bull; Updated {lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
           </span>
         </div>
-        <button
-          onClick={fetchAnalytics}
-          disabled={loading}
-          className="text-xs bg-indigo-900/60 hover:bg-indigo-800 active:bg-indigo-950 border border-indigo-700/60 text-indigo-200 font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
-          title="Refresh analytics data"
-        >
-          <span className={loading ? "animate-spin" : ""}>🔄</span>
-          <span>{loading ? "Refreshing…" : "Refresh"}</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          <button
+            onClick={exportToPdf}
+            className="text-xs bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+            title="Download or Print Executive Analytics Report as PDF"
+          >
+            <span>📄</span>
+            <span>Download PDF Report</span>
+          </button>
+          <button
+            onClick={fetchAnalytics}
+            disabled={loading}
+            className="text-xs bg-indigo-900/60 hover:bg-indigo-800 active:bg-indigo-950 border border-indigo-700/60 text-indigo-200 font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+            title="Refresh analytics data"
+          >
+            <span className={loading ? "animate-spin" : ""}>🔄</span>
+            <span>{loading ? "Refreshing…" : "Refresh"}</span>
+          </button>
+        </div>
       </div>
 
       {/* 3 Metric Cards Grid */}

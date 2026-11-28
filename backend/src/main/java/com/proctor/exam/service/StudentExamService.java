@@ -404,14 +404,9 @@ public class StudentExamService {
                     if (ea.getCodeSubmission() != null && !ea.getCodeSubmission().isBlank()) {
                         savedCodingAnswers.put(qid, new StartExamResponse.SavedCodeAnswer(ea.getCodeSubmission(), ea.getCodeLanguage()));
                         // A coding question is completed when finalized or test cases passed, and not explicitly failed
-                        boolean wasFinalized = Boolean.TRUE.equals(ea.getIsFinalized());
-                        boolean wasMarkedCorrect = Boolean.TRUE.equals(ea.getIsCorrect());
                         boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                                 && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
-                        boolean hasPassingCases = ea.getTestCasesPassed() != null && ea.getTestCasesPassed() > 0;
-                        boolean explicitlyFailed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
-                                && ea.getTestCasesPassed() != null && ea.getTestCasesPassed() < ea.getTotalTestCases();
-                        boolean isCodingCompleted = wasFinalized || trulyPassed || hasPassingCases || (wasMarkedCorrect && !explicitlyFailed);
+                        boolean isCodingCompleted = Boolean.TRUE.equals(ea.getIsCorrect()) || trulyPassed;
                         if (isCodingCompleted) {
                             completed = true;
                         }
@@ -530,8 +525,19 @@ public class StudentExamService {
             answer.setCodeLanguage(req.codeLanguage());
         }
         if (Boolean.TRUE.equals(req.isFinalized())) {
-            answer.setIsFinalized(true);
-            answer.setIsCorrect(true);
+            if ("CODING".equalsIgnoreCase(question.getQuestionType())) {
+                RunCodeResponse eval = codeExecutionService.runPublicTestCases(question.getId(), req.codeSubmission(), req.codeLanguage(), null);
+                boolean allPassed = eval != null && (eval.totalCases() == 0 || (eval.passedCases() > 0 && eval.passedCases() == eval.totalCases()));
+                if (!allPassed) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot submit: All test cases must pass before finalizing this question.");
+                }
+                answer.setTestCasesPassed(eval.passedCases());
+                answer.setTotalTestCases(eval.totalCases());
+                answer.setIsCorrect(true);
+                answer.setIsFinalized(true);
+            } else {
+                answer.setIsFinalized(true);
+            }
         }
         answer.setAnsweredAt(trustedTimeService.now());
         answerRepository.save(answer);
@@ -611,7 +617,9 @@ public class StudentExamService {
                         awarded = q.getMarks();
                     }
                     a.setMarksAwarded(awarded);
-                    a.setIsFinalized(true);
+                    boolean allPassed = eval.totalCases() == 0 || eval.passedCases() == eval.totalCases();
+                    a.setIsCorrect(allPassed);
+                    a.setIsFinalized(allPassed);
                     score = score.add(awarded);
                     answerRepository.save(a);
                 }

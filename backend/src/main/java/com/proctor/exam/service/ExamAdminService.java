@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 @Service
 public class ExamAdminService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ExamAdminService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ExamRepository examRepository;
@@ -1693,7 +1694,7 @@ public class ExamAdminService {
         relatedExams.add(baseExam);
 
         List<Exam> otherClasses = examRepository.findAll().stream()
-                .filter(e -> !e.getId().equals(baseExam.getId()) && Boolean.TRUE.equals(e.getIsClass())
+                .filter(e -> !e.getId().equals(baseExam.getId())
                         && (e.getName().equals(baseExam.getName()) || e.getName().startsWith(baseExam.getName() + " - ")))
                 .toList();
         relatedExams.addAll(otherClasses);
@@ -2204,10 +2205,36 @@ public class ExamAdminService {
         List<Long> attemptIds = new ArrayList<>();
         Map<Long, String> attemptToRegMap = new HashMap<>();
 
+        CoordinatorStudentReportResponse coordRep = null;
+        ProfessorStudentReportResponse profRep = null;
+
         if (isProf) {
-            ProfessorStudentReportResponse rep = getProfessorStudentReport(examId, staffEmail);
-            totalAssigned = rep.students().size();
-            for (ProfessorStudentReportItem item : rep.students()) {
+            try {
+                profRep = getProfessorStudentReport(examId, staffEmail);
+            } catch (Exception e) {
+                log.warn("getProfessorStudentReport failed for analytics, fallback to coordinator report: {}", e.getMessage());
+            }
+            if ((profRep == null || profRep.students().isEmpty()) && !isProfessorUser(staffEmail)) {
+                try {
+                    coordRep = getCoordinatorStudentReport(examId, staffEmail);
+                } catch (Exception ignored) {}
+            }
+        } else {
+            try {
+                coordRep = getCoordinatorStudentReport(examId, staffEmail);
+            } catch (Exception e) {
+                log.warn("getCoordinatorStudentReport failed for analytics, fallback to professor report: {}", e.getMessage());
+            }
+            if (coordRep == null || coordRep.students().isEmpty()) {
+                try {
+                    profRep = getProfessorStudentReport(examId, staffEmail);
+                } catch (Exception ignored) {}
+            }
+        }
+
+        if (profRep != null && (coordRep == null || coordRep.students().isEmpty())) {
+            totalAssigned = profRep.students().size();
+            for (ProfessorStudentReportItem item : profRep.students()) {
                 boolean attended = item.attemptId() != null || item.completedQuestions() > 0 || (item.attemptStatus() != null && !item.attemptStatus().isBlank());
                 if (attended) {
                     totalAttended++;
@@ -2238,10 +2265,9 @@ public class ExamAdminService {
                         "N/A"
                 ));
             }
-        } else {
-            CoordinatorStudentReportResponse rep = getCoordinatorStudentReport(examId, staffEmail);
-            totalAssigned = rep.students().size();
-            for (CoordinatorStudentReportItem item : rep.students()) {
+        } else if (coordRep != null) {
+            totalAssigned = coordRep.students().size();
+            for (CoordinatorStudentReportItem item : coordRep.students()) {
                 boolean attended = item.attemptId() != null || item.completedQuestions() > 0 || (item.attemptStatus() != null && !item.attemptStatus().isBlank());
                 if (attended) {
                     totalAttended++;

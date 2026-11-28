@@ -5,6 +5,7 @@ import { api, downloadFile, isCoordinatorRole, isAdminRole, isProfessorUserRole 
 import ExamSettingsTab from "./ExamSettingsTab";
 import CoordinatorStudentReportTab from "./CoordinatorStudentReportTab";
 import ProfessorStudentReportTab from "./ProfessorStudentReportTab";
+import ExamAnalyticsSummaryCard from "../../components/admin/ExamAnalyticsSummaryCard";
 import type {
   AdminAttemptSummary,
   Exam,
@@ -270,7 +271,7 @@ export default function ExamDetail() {
                     : "border border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
                 }`}
               >
-                <span>📊</span> Class Student Report
+                <span>📊</span> {exam.isClass ? "Class Student Report" : "Exam Student Report"}
               </button>
             </>
           ) : (
@@ -435,20 +436,20 @@ export default function ExamDetail() {
         {[
           { id: "questions", label: "Questions" },
           { id: "settings", label: "Exam Settings & Timing" },
-          { id: "professor-report", label: "📊 Student Report" },
-          { id: "coordinator-report", label: "📊 Class Student Report" },
+          { id: "coordinator-report", label: exam.isClass ? "📊 Class Student Report" : "📊 Exam Student Report" },
+          { id: "professor-report", label: isAdmin ? "📊 Section Faculty Report" : "📊 Student Report" },
           { id: "assign", label: "Assign Students" },
           { id: "results", label: "Results & Integrity" },
           { id: "qassign", label: "📋 Question Assignment" },
         ]
           .filter((t) => {
             if (isCoordinator) {
-              // Coordinator manages questions, settings, and whole class report.
+              // Coordinator manages questions, settings, and whole class/exam report.
               // Assign students, results/integrity, and question assignment are delegated to Professors.
               return t.id !== "professor-report" && t.id !== "assign" && t.id !== "results" && t.id !== "qassign";
             }
             if (isProfessorUser) return t.id !== "settings" && t.id !== "coordinator-report";
-            return t.id !== "coordinator-report";
+            return true;
           })
           .map((t) => (
           <button
@@ -4849,6 +4850,9 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
 
   return (
     <div className="space-y-6">
+      {/* Live Participation & Analytics Summary Card */}
+      <ExamAnalyticsSummaryCard examId={examId} isClass={exam?.isClass} />
+
       {/* Overview stats cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4">

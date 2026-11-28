@@ -4,9 +4,10 @@ import type { ExamLiveAnalyticsResponse } from "../../types";
 
 interface Props {
   examId: number;
+  isClass?: boolean;
 }
 
-export default function ExamAnalyticsSummaryCard({ examId }: Props) {
+export default function ExamAnalyticsSummaryCard({ examId, isClass }: Props) {
   const [data, setData] = useState<ExamLiveAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +73,7 @@ export default function ExamAnalyticsSummaryCard({ examId }: Props) {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>${data.examName} - Live Participation & Analytics Report</title>
+  <title>${data.examName} - ${isClass ? "Live Class" : "Live Exam"} Participation & Analytics Report</title>
   <style>
     @page {
       size: A4 portrait;
@@ -296,21 +297,57 @@ export default function ExamAnalyticsSummaryCard({ examId }: Props) {
     printWindow.document.close();
   }
 
+  const cardTitle = isClass ? "Live Class Participation & Analytics" : "Live Exam Participation & Analytics";
+
   if (loading && !data) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs animate-pulse">
-        <div className="flex items-center gap-3">
-          <div className="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-semibold text-slate-600">
-            Calculating live attendance, language popularity, and top student metrics...
-          </span>
+      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-indigo-800/60 rounded-2xl p-6 text-white shadow-lg animate-pulse">
+        <div className="flex items-center justify-between border-b border-indigo-900/80 pb-3 mb-4">
+          <div className="flex items-center gap-2">
+            <span>📈</span>
+            <span className="text-sm font-black uppercase tracking-wider text-indigo-300">
+              {cardTitle}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs text-indigo-200 font-medium">Calculating live metrics…</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="bg-slate-950/60 border border-indigo-900/40 rounded-xl p-4 h-28 flex flex-col justify-center items-center">
+            <span className="text-xs text-slate-400">Loading attendance metrics…</span>
+          </div>
+          <div className="bg-slate-950/60 border border-indigo-900/40 rounded-xl p-4 h-28 flex flex-col justify-center items-center">
+            <span className="text-xs text-slate-400">Loading language breakdown…</span>
+          </div>
+          <div className="bg-slate-950/60 border border-indigo-900/40 rounded-xl p-4 h-28 flex flex-col justify-center items-center">
+            <span className="text-xs text-slate-400">Loading student rankings…</span>
+          </div>
         </div>
       </div>
     );
   }
 
   if (error && !data) {
-    return null; // Gracefully degrade without breaking the report tab
+    return (
+      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-rose-800/60 rounded-2xl p-5 text-white shadow-lg space-y-3">
+        <div className="flex items-center justify-between border-b border-indigo-900/80 pb-3">
+          <span className="text-sm font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+            <span>⚠️</span> {cardTitle}
+          </span>
+          <button
+            onClick={fetchAnalytics}
+            className="text-xs bg-indigo-700 hover:bg-indigo-600 active:bg-indigo-800 text-white font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+          >
+            Retry Analytics
+          </button>
+        </div>
+        <p className="text-xs text-rose-200">
+          Unable to compute live analytics: {error}
+        </p>
+      </div>
+    );
   }
 
   if (!data) return null;
@@ -345,7 +382,7 @@ export default function ExamAnalyticsSummaryCard({ examId }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-indigo-900/80 pb-3">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-black uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-            <span>📈</span> Live Exam Participation &amp; Analytics
+            <span>📈</span> {cardTitle}
           </span>
           <span className="text-[11px] text-slate-400 font-mono">
             &bull; Updated {lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}

@@ -330,7 +330,7 @@ export default function ProfessorStudentReportTab({ exam }: Props) {
   return (
     <div className="space-y-6">
       {/* Real-time Exam Participation, Top Students & Language Popularity Summary */}
-      <ExamAnalyticsSummaryCard examId={exam.id} />
+      <ExamAnalyticsSummaryCard examId={exam.id} isClass={exam.isClass} />
 
       {/* Title & Professor Metrics Header */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border border-slate-800 rounded-2xl p-6 text-white shadow-md">

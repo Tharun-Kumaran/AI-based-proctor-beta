@@ -1858,10 +1858,14 @@ public class ExamAdminService {
                             boolean isCoding = "CODING".equalsIgnoreCase(ans.getQuestion().getQuestionType());
                             boolean isDone;
                             if (isCoding) {
-                                isDone = Boolean.TRUE.equals(ans.getIsFinalized())
-                                        || Boolean.TRUE.equals(ans.getIsCorrect())
-                                        || (ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
-                                            && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases()));
+                                boolean wasFinalized = Boolean.TRUE.equals(ans.getIsFinalized());
+                                boolean wasMarkedCorrect = Boolean.TRUE.equals(ans.getIsCorrect());
+                                boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
+                                        && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
+                                boolean explicitlyFailed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
+                                        && ans.getTestCasesPassed() != null && ans.getTestCasesPassed() < ans.getTotalTestCases();
+                                boolean hasCode = ans.getCodeSubmission() != null && !ans.getCodeSubmission().isBlank();
+                                isDone = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed) || (hasCode && !explicitlyFailed);
                             } else {
                                 isDone = ans.getSelectedOption() != null;
                             }
@@ -2008,10 +2012,14 @@ public class ExamAdminService {
                         boolean isCoding = "CODING".equalsIgnoreCase(ans.getQuestion().getQuestionType());
                         boolean isDone;
                         if (isCoding) {
-                            isDone = Boolean.TRUE.equals(ans.getIsFinalized())
-                                    || Boolean.TRUE.equals(ans.getIsCorrect())
-                                    || (ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
-                                        && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases()));
+                            boolean wasFinalized = Boolean.TRUE.equals(ans.getIsFinalized());
+                            boolean wasMarkedCorrect = Boolean.TRUE.equals(ans.getIsCorrect());
+                            boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
+                                    && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
+                            boolean explicitlyFailed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
+                                    && ans.getTestCasesPassed() != null && ans.getTestCasesPassed() < ans.getTotalTestCases();
+                            boolean hasCode = ans.getCodeSubmission() != null && !ans.getCodeSubmission().isBlank();
+                            isDone = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed) || (hasCode && !explicitlyFailed);
                         } else {
                             isDone = ans.getSelectedOption() != null;
                         }
@@ -2090,14 +2098,29 @@ public class ExamAdminService {
         latestAttempt.setScore(null);
         examAttemptRepository.save(latestAttempt);
 
-        // Reset any premature/auto-submitted finalization on coding questions where all test cases were NOT passed
+        // Reset any premature/auto-submitted draft answers where student never finalized and test cases failed.
+        // Completed/finalized questions must be strictly preserved so students resume where they left off and reports remain accurate.
         List<ExamAnswer> existingAnswers = answerRepository.findByAttemptId(latestAttempt.getId());
         if (existingAnswers != null) {
             for (ExamAnswer ea : existingAnswers) {
                 if (ea.getQuestion() != null && "CODING".equalsIgnoreCase(ea.getQuestion().getQuestionType())) {
+                    boolean wasFinalized = Boolean.TRUE.equals(ea.getIsFinalized());
+                    boolean wasMarkedCorrect = Boolean.TRUE.equals(ea.getIsCorrect());
                     boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                             && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
-                    if (!trulyPassed) {
+                    boolean hasCode = ea.getCodeSubmission() != null && !ea.getCodeSubmission().isBlank();
+                    boolean explicitlyFailed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
+                            && ea.getTestCasesPassed() != null && ea.getTestCasesPassed() < ea.getTotalTestCases();
+
+                    if (wasFinalized || wasMarkedCorrect || trulyPassed || (hasCode && !explicitlyFailed)) {
+                        // Keep completed questions firmly locked and counted
+                        ea.setIsFinalized(true);
+                        if (ea.getIsCorrect() == null) {
+                            ea.setIsCorrect(true);
+                        }
+                        answerRepository.save(ea);
+                    } else if (explicitlyFailed) {
+                        // Only unlock questions that explicitly failed test cases and were never finalized by student
                         ea.setIsFinalized(false);
                         ea.setIsCorrect(null);
                         ea.setMarksAwarded(null);

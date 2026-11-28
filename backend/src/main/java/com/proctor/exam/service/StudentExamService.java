@@ -403,11 +403,14 @@ public class StudentExamService {
                     }
                     if (ea.getCodeSubmission() != null && !ea.getCodeSubmission().isBlank()) {
                         savedCodingAnswers.put(qid, new StartExamResponse.SavedCodeAnswer(ea.getCodeSubmission(), ea.getCodeLanguage()));
-                        // A coding question is ONLY completed when test cases were passed or finalized, not from drafts
-                        boolean isCodingCompleted = Boolean.TRUE.equals(ea.getIsFinalized()) ||
-                                Boolean.TRUE.equals(ea.getIsCorrect()) ||
-                                (ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0 &&
-                                 ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases()));
+                        // A coding question is completed when finalized or test cases passed, and not explicitly failed
+                        boolean wasFinalized = Boolean.TRUE.equals(ea.getIsFinalized());
+                        boolean wasMarkedCorrect = Boolean.TRUE.equals(ea.getIsCorrect());
+                        boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
+                                && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
+                        boolean explicitlyFailed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
+                                && ea.getTestCasesPassed() != null && ea.getTestCasesPassed() < ea.getTotalTestCases();
+                        boolean isCodingCompleted = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed);
                         if (isCodingCompleted) {
                             completed = true;
                         }
@@ -527,6 +530,7 @@ public class StudentExamService {
         }
         if (Boolean.TRUE.equals(req.isFinalized())) {
             answer.setIsFinalized(true);
+            answer.setIsCorrect(true);
         }
         answer.setAnsweredAt(trustedTimeService.now());
         answerRepository.save(answer);

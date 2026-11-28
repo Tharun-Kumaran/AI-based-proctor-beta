@@ -408,9 +408,10 @@ public class StudentExamService {
                         boolean wasMarkedCorrect = Boolean.TRUE.equals(ea.getIsCorrect());
                         boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                                 && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
+                        boolean hasPassingCases = ea.getTestCasesPassed() != null && ea.getTestCasesPassed() > 0;
                         boolean explicitlyFailed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                                 && ea.getTestCasesPassed() != null && ea.getTestCasesPassed() < ea.getTotalTestCases();
-                        boolean isCodingCompleted = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed);
+                        boolean isCodingCompleted = wasFinalized || trulyPassed || hasPassingCases || (wasMarkedCorrect && !explicitlyFailed);
                         if (isCodingCompleted) {
                             completed = true;
                         }

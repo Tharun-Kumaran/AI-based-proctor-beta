@@ -1770,6 +1770,14 @@ public class ExamAdminService {
             }
 
             Set<Long> coordQidsForThisExam = examCoordinatorQids.getOrDefault(ex.getId(), Collections.emptySet());
+            if (coordQidsForThisExam.isEmpty()) {
+                coordQidsForThisExam = questionRepository.findByExamIdOrderByDisplayOrderAsc(ex.getId()).stream()
+                        .map(ExamQuestion::getId)
+                        .collect(Collectors.toSet());
+            }
+            if (coordQidsForThisExam.isEmpty() && !baseQuestions.isEmpty()) {
+                coordQidsForThisExam = baseQuestions.stream().map(ExamQuestion::getId).collect(Collectors.toSet());
+            }
 
             for (String email : studentEmails) {
                 Student s = studentCache.get(email);
@@ -1854,7 +1862,7 @@ public class ExamAdminService {
 
                     List<ExamAnswer> answers = answerRepository.findByAttemptId(bestAttempt.getId());
                     for (ExamAnswer ans : answers) {
-                        if (ans.getQuestion() != null && coordQidsForThisExam.contains(ans.getQuestion().getId())) {
+                        if (ans.getQuestion() != null && (coordQidsForThisExam.isEmpty() || coordQidsForThisExam.contains(ans.getQuestion().getId()) || (ans.getQuestion().getExam() != null && ans.getQuestion().getExam().getId().equals(ex.getId())))) {
                             boolean isCoding = "CODING".equalsIgnoreCase(ans.getQuestion().getQuestionType());
                             boolean isDone;
                             if (isCoding) {
@@ -1862,10 +1870,11 @@ public class ExamAdminService {
                                 boolean wasMarkedCorrect = Boolean.TRUE.equals(ans.getIsCorrect());
                                 boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                         && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
+                                boolean hasPassingCases = ans.getTestCasesPassed() != null && ans.getTestCasesPassed() > 0;
                                 boolean explicitlyFailed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                         && ans.getTestCasesPassed() != null && ans.getTestCasesPassed() < ans.getTotalTestCases();
                                 boolean hasCode = ans.getCodeSubmission() != null && !ans.getCodeSubmission().isBlank();
-                                isDone = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed) || (hasCode && !explicitlyFailed);
+                                isDone = wasFinalized || trulyPassed || wasMarkedCorrect || hasPassingCases || (hasCode && !explicitlyFailed);
                             } else {
                                 isDone = ans.getSelectedOption() != null;
                             }
@@ -1876,8 +1885,12 @@ public class ExamAdminService {
                     }
                 }
 
-                completed = Math.min(completed, totalCoordinatorQuestions);
-                int incomplete = Math.max(0, totalCoordinatorQuestions - completed);
+                int examTotalQ = totalCoordinatorQuestions > 0 ? totalCoordinatorQuestions : coordQidsForThisExam.size();
+                if (examTotalQ == 0) {
+                    examTotalQ = baseQuestions.size();
+                }
+                completed = Math.min(completed, examTotalQ);
+                int incomplete = Math.max(0, examTotalQ - completed);
 
                 CoordinatorStudentReportItem newItem = new CoordinatorStudentReportItem(
                         s != null ? s.getId() : null,
@@ -1885,7 +1898,7 @@ public class ExamAdminService {
                         sName,
                         studentProfName,
                         dept,
-                        totalCoordinatorQuestions,
+                        examTotalQ,
                         completed,
                         incomplete,
                         email,
@@ -1919,6 +1932,9 @@ public class ExamAdminService {
 
         // Filter questions: Coordinator questions + questions added by this specific professor
         List<ExamQuestion> examQuestions = listQuestions(examId, staffEmail);
+        if (examQuestions.isEmpty()) {
+            examQuestions = questionRepository.findByExamIdOrderByDisplayOrderAsc(examId);
+        }
         int totalQuestions = examQuestions.size();
 
         int coordCount = (int) examQuestions.stream()
@@ -2008,7 +2024,7 @@ public class ExamAdminService {
 
                 List<ExamAnswer> answers = answerRepository.findByAttemptId(bestAttempt.getId());
                 for (ExamAnswer ans : answers) {
-                    if (ans.getQuestion() != null && allQuestionIds.contains(ans.getQuestion().getId())) {
+                    if (ans.getQuestion() != null && (allQuestionIds.isEmpty() || allQuestionIds.contains(ans.getQuestion().getId()) || (ans.getQuestion().getExam() != null && ans.getQuestion().getExam().getId().equals(examId)))) {
                         boolean isCoding = "CODING".equalsIgnoreCase(ans.getQuestion().getQuestionType());
                         boolean isDone;
                         if (isCoding) {
@@ -2016,10 +2032,11 @@ public class ExamAdminService {
                             boolean wasMarkedCorrect = Boolean.TRUE.equals(ans.getIsCorrect());
                             boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                     && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
+                            boolean hasPassingCases = ans.getTestCasesPassed() != null && ans.getTestCasesPassed() > 0;
                             boolean explicitlyFailed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                     && ans.getTestCasesPassed() != null && ans.getTestCasesPassed() < ans.getTotalTestCases();
                             boolean hasCode = ans.getCodeSubmission() != null && !ans.getCodeSubmission().isBlank();
-                            isDone = wasFinalized || trulyPassed || (wasMarkedCorrect && !explicitlyFailed) || (hasCode && !explicitlyFailed);
+                            isDone = wasFinalized || trulyPassed || wasMarkedCorrect || hasPassingCases || (hasCode && !explicitlyFailed);
                         } else {
                             isDone = ans.getSelectedOption() != null;
                         }
@@ -2109,10 +2126,11 @@ public class ExamAdminService {
                     boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                             && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
                     boolean hasCode = ea.getCodeSubmission() != null && !ea.getCodeSubmission().isBlank();
+                    boolean hasPassingCases = ea.getTestCasesPassed() != null && ea.getTestCasesPassed() > 0;
                     boolean explicitlyFailed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                             && ea.getTestCasesPassed() != null && ea.getTestCasesPassed() < ea.getTotalTestCases();
 
-                    if (wasFinalized || wasMarkedCorrect || trulyPassed || (hasCode && !explicitlyFailed)) {
+                    if (wasFinalized || wasMarkedCorrect || trulyPassed || hasPassingCases || (hasCode && !explicitlyFailed)) {
                         // Keep completed questions firmly locked and counted
                         ea.setIsFinalized(true);
                         if (ea.getIsCorrect() == null) {

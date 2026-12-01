@@ -91,15 +91,6 @@ public class AdminExamController {
         return examAdminService.listQuestions(examId, auth != null ? auth.getName() : null);
     }
 
-    @PostMapping("/{examId}/ai-generate-questions")
-    public List<ExamQuestion> generateAiQuestions(
-            @PathVariable Long examId,
-            @Valid @RequestBody AiGenerateQuestionsRequest request,
-            Authentication auth) {
-        String adminEmail = auth != null ? auth.getName() : "admin";
-        return examAdminService.generateAndAddAiQuestions(examId, request, adminEmail);
-    }
-
     @PostMapping("/{examId}/assign")
     public Map<String, Object> assignStudents(@PathVariable Long examId, @Valid @RequestBody AssignStudentsRequest request, Authentication auth) {
         return examAdminService.assignStudents(examId, request, auth != null ? auth.getName() : "admin");
@@ -109,6 +100,12 @@ public class AdminExamController {
     public Exam setOpenToAll(@PathVariable Long examId, @RequestBody Map<String, Boolean> body, Authentication auth) {
         Boolean openToAll = body.getOrDefault("openToAll", false);
         return examAdminService.setOpenToAll(examId, openToAll, auth != null ? auth.getName() : "admin");
+    }
+
+    @PostMapping("/{examId}/passkey-setting")
+    public Exam setRequirePasskey(@PathVariable Long examId, @RequestBody Map<String, Boolean> body, Authentication auth) {
+        Boolean requirePasskey = body.getOrDefault("requirePasskey", false);
+        return examAdminService.setRequirePasskey(examId, requirePasskey, auth != null ? auth.getName() : "admin");
     }
 
     @PatchMapping("/{examId}/limit")

@@ -28,5 +28,7 @@ public record UpdateExamRequest(
         Long assignedProfessorId,
         String assignedProfessorEmail,
         String assignedProfessorName,
-        Boolean isClass
+        Boolean isClass,
+        Boolean requirePasskey,
+        Boolean unlimitedAttempts
 ) {}

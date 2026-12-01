@@ -14,7 +14,10 @@ export interface ExamSummary {
   isClass?: boolean;
   openToAll?: boolean;
   maxWarnings?: number | null;
-  studentAttemptStatus?: "COMPLETED" | "INCOMPLETE" | "IN_PROGRESS" | string | null;
+  studentAttemptStatus?: "COMPLETED" | "INCOMPLETE" | "IN_PROGRESS" | "TERMINATED" | string | null;
+  requirePasskey?: boolean;
+  maxAttempts?: number | null;
+  attemptsUsed?: number;
 }
 
 export interface Exam extends ExamSummary {
@@ -32,6 +35,10 @@ export interface Exam extends ExamSummary {
   proctoringConfig?: string;
   audioInputLevel?: number;
   openToAll?: boolean;
+  requirePasskey?: boolean;
+  createdBy?: number | null;
+  createdByEmail?: string | null;
+  createdByRole?: string | null;
 }
 
 export interface TestCase {
@@ -56,7 +63,6 @@ export interface ExamQuestion {
   marks: number;
   codeTemplate?: string;
   allowedLanguages?: string;
-  constraints?: string;
   testCases?: TestCase[];
   createdBy?: number;
   createdByRole?: string;
@@ -85,7 +91,6 @@ export interface StudentQuestion {
   marks?: number;
   codeTemplate?: string;
   allowedLanguages?: string;
-  constraints?: string;
   sampleTestCases?: TestCase[];
 }
 
@@ -125,6 +130,8 @@ export interface StartExamResponse {
   firstIncompleteQuestionIndex?: number;
   warningStrikes?: number;
   maxWarnings?: number;
+  attemptNumber?: number;
+  maxAttempts?: number | null;
 }
 
 export interface AttemptResult {
@@ -194,7 +201,6 @@ export interface AdminAttemptSummary {
   mediumEvents: number;
   highEvents: number;
   criticalEvents: number;
-  currentRiskScore?: number;
   flaggedForReview?: boolean;
   proctoringSession: ProctoringSession | null;
   totalQuestions?: number;
@@ -207,24 +213,7 @@ export interface WarningResponse {
   attemptId: number;
   level: number;
   message: string;
-  riskScoreAtTime: number;
   createdAt: string;
-}
-
-export interface RiskPoint {
-  timestamp: string;
-  score?: number;
-  riskScore?: number;
-  eventType?: string | null;
-  warningLevel?: number | null;
-}
-
-export interface RiskTimelineResponse {
-  attemptId: number;
-  currentRiskScore: number;
-  flaggedForReview: boolean;
-  warnings: WarningResponse[];
-  scoreHistory: RiskPoint[];
 }
 
 export interface AiFrameAnalysisResponse {
@@ -293,10 +282,8 @@ export interface AdminAttemptReport {
   endTime: string | null;
   score: number | null;
   flaggedForReview: boolean;
-  currentRiskScore: number;
   events: ProctoringEvent[];
   warnings: WarningResponse[];
-  riskTimeline: RiskPoint[];
   totalEvents: number;
   infoEvents: number;
   lowEvents: number;

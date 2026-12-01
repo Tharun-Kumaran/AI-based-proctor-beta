@@ -56,7 +56,12 @@ public class PublicExamController {
     }
 
     private boolean isProfessorOrFaculty(Authentication auth, String email) {
-        if (auth != null) {
+        if (auth != null && auth.getAuthorities() != null) {
+            boolean hasAdminOrCoord = auth.getAuthorities().stream().anyMatch(a -> {
+                String role = a.getAuthority().toUpperCase();
+                return role.equals("ROLE_ADMIN") || role.equals("ROLE_SUPER_ADMIN") || role.equals("ROLE_COURSE_COORDINATOR");
+            });
+            if (hasAdminOrCoord) return false;
             boolean hasProfRole = auth.getAuthorities().stream().anyMatch(a -> {
                 String role = a.getAuthority().toUpperCase();
                 return role.equals("ROLE_PROFESSOR") || role.equals("ROLE_FACULTY") || role.equals("ROLE_EXAMINER");
@@ -82,12 +87,30 @@ public class PublicExamController {
         Long adminId = admin != null ? admin.getId() : null;
         Long profId = prof != null ? prof.getId() : null;
 
-        boolean isCreator = adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId);
+        boolean isCreator = (e.getCreatedByEmail() != null && e.getCreatedByEmail().equalsIgnoreCase(emailLower))
+                || (adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId));
         boolean isAssignedByEmail = e.getAssignedProfessorEmail() != null && e.getAssignedProfessorEmail().equalsIgnoreCase(emailLower);
         boolean isAssignedById = e.getAssignedProfessorId() != null &&
                 ((adminId != null && e.getAssignedProfessorId().equals(adminId)) || (profId != null && e.getAssignedProfessorId().equals(profId)));
 
-        return isCreator || isAssignedByEmail || isAssignedById;
+        boolean isAssignedToAll = Boolean.TRUE.equals(e.getAssignedToAllProfessors())
+                || "ALL_PROFESSORS".equalsIgnoreCase(e.getAssignedProfessorEmail());
+        boolean matchesDept = false;
+        if (isAssignedToAll) {
+            String profDept = prof != null ? prof.getDepartment() : (admin != null ? admin.getDepartment() : null);
+            if (profDept == null || profDept.isBlank()) {
+                matchesDept = true;
+            } else if (profDept.equalsIgnoreCase(e.getSubject())) {
+                matchesDept = true;
+            } else if (e.getCreatedBy() != null) {
+                Admin creator = adminRepository.findById(e.getCreatedBy()).orElse(null);
+                if (creator != null && profDept.equalsIgnoreCase(creator.getDepartment())) {
+                    matchesDept = true;
+                }
+            }
+        }
+
+        return isCreator || isAssignedByEmail || isAssignedById || matchesDept;
     }
 
     @GetMapping("/time")
@@ -110,6 +133,7 @@ public class PublicExamController {
                 .anyMatch(a -> "ROLE_STUDENT".equalsIgnoreCase(a.getAuthority()));
 
         Map<Long, String> attemptStatusByExamId = new HashMap<>();
+        Map<Long, Integer> attemptsUsedByExamId = new HashMap<>();
 
         if (isStudent) {
             String callerIdentifier = auth.getName().trim().toLowerCase();
@@ -135,19 +159,39 @@ public class PublicExamController {
 
             try {
                 List<com.proctor.exam.entity.ExamAttempt> attempts = attemptRepository.findByStudentEmailIgnoreCaseIn(searchIdentifiers);
+                Map<Long, List<com.proctor.exam.entity.ExamAttempt>> attemptsByExam = new HashMap<>();
                 for (com.proctor.exam.entity.ExamAttempt a : attempts) {
                     if (a.getExam() != null && a.getExam().getId() != null) {
-                        Long eid = a.getExam().getId();
-                        String prev = attemptStatusByExamId.get(eid);
-                        if ("SUBMITTED".equalsIgnoreCase(a.getStatus()) || "COMPLETED".equalsIgnoreCase(a.getStatus())) {
-                            attemptStatusByExamId.put(eid, "COMPLETED");
-                        } else if (!"COMPLETED".equals(prev)) {
-                            if ("IN_PROGRESS".equalsIgnoreCase(a.getStatus())) {
-                                attemptStatusByExamId.put(eid, "IN_PROGRESS");
-                            } else if ("INCOMPLETE".equalsIgnoreCase(a.getStatus()) || "TERMINATED".equalsIgnoreCase(a.getStatus())) {
-                                attemptStatusByExamId.put(eid, "INCOMPLETE");
-                            }
-                        }
+                        attemptsByExam.computeIfAbsent(a.getExam().getId(), k -> new ArrayList<>()).add(a);
+                    }
+                }
+                for (Exam e : publishedExams) {
+                    List<com.proctor.exam.entity.ExamAttempt> exAttempts = attemptsByExam.get(e.getId());
+                    if (exAttempts == null || exAttempts.isEmpty()) continue;
+                    exAttempts.sort((a, b) -> Integer.compare(
+                            b.getAttemptNumber() != null ? b.getAttemptNumber() : 0,
+                            a.getAttemptNumber() != null ? a.getAttemptNumber() : 0
+                    ));
+                    com.proctor.exam.entity.ExamAttempt latest = exAttempts.get(0);
+                    int consumedCount = (int) exAttempts.stream()
+                            .filter(a -> {
+                                String st = a.getStatus() != null ? a.getStatus().toUpperCase() : "";
+                                return st.equals("SUBMITTED") || st.equals("COMPLETED") || st.equals("TERMINATED") || st.equals("EXPIRED");
+                            })
+                            .count();
+                    attemptsUsedByExamId.put(e.getId(), consumedCount);
+
+                    String latestStatus = latest.getStatus() != null ? latest.getStatus().toUpperCase() : "";
+                    if ("IN_PROGRESS".equals(latestStatus) || "INCOMPLETE".equals(latestStatus)) {
+                        // Active or re-granted attempt — student can resume seamlessly
+                        attemptStatusByExamId.put(e.getId(), "INCOMPLETE");
+                    } else if (e.getMaxAttempts() == null || consumedCount < e.getMaxAttempts()) {
+                        // Student still has remaining attempts (or unlimited attempts)
+                        attemptStatusByExamId.put(e.getId(), "INCOMPLETE");
+                    } else if ("TERMINATED".equals(latestStatus) || "EXPIRED".equals(latestStatus)) {
+                        attemptStatusByExamId.put(e.getId(), "TERMINATED");
+                    } else {
+                        attemptStatusByExamId.put(e.getId(), "COMPLETED");
                     }
                 }
             } catch (Exception ignored) {}
@@ -180,7 +224,10 @@ public class PublicExamController {
                         e.getAssignedProfessorName(),
                         Boolean.TRUE.equals(e.getIsClass()),
                         e.isOpenToAll(),
-                        attemptStatusByExamId.get(e.getId())
+                        attemptStatusByExamId.get(e.getId()),
+                        Boolean.TRUE.equals(e.getRequirePasskey()),
+                        e.getMaxAttempts(),
+                        attemptsUsedByExamId.getOrDefault(e.getId(), 0)
                 ))
                 .toList();
     }
@@ -239,6 +286,8 @@ public class PublicExamController {
         details.put("assignedProfessorEmail", exam.getAssignedProfessorEmail());
         details.put("assignedProfessorName", exam.getAssignedProfessorName());
         details.put("isClass", Boolean.TRUE.equals(exam.getIsClass()));
+        details.put("requirePasskey", Boolean.TRUE.equals(exam.getRequirePasskey()));
+        details.put("maxAttempts", exam.getMaxAttempts());
         return details;
     }
 

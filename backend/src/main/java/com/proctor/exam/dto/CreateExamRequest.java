@@ -27,5 +27,6 @@ public record CreateExamRequest(
         Long assignedProfessorId,
         String assignedProfessorEmail,
         String assignedProfessorName,
-        Boolean isClass
+        Boolean isClass,
+        Boolean requirePasskey
 ) {}

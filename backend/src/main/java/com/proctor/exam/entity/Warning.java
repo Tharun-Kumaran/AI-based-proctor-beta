@@ -37,8 +37,9 @@ public class Warning {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String message;
 
-    @Column(name = "risk_score_at_time", nullable = false, precision = 6, scale = 2)
-    private BigDecimal riskScoreAtTime;
+    @Column(name = "risk_score_at_time", precision = 6, scale = 2)
+    @Builder.Default
+    private BigDecimal riskScoreAtTime = BigDecimal.ZERO;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default

@@ -25,7 +25,6 @@ public class AdminProctoringController {
 
     private final ProctoringSessionService sessionService;
     private final ProctoringEventService eventService;
-    private final RiskEngine riskEngine;
     private final AdminDashboardService dashboardService;
     private final ReportExportService reportExportService;
     private final AuditLogService auditLogService;
@@ -35,7 +34,6 @@ public class AdminProctoringController {
 
     public AdminProctoringController(ProctoringSessionService sessionService,
                                      ProctoringEventService eventService,
-                                     RiskEngine riskEngine,
                                      AdminDashboardService dashboardService,
                                      ReportExportService reportExportService,
                                      AuditLogService auditLogService,
@@ -44,7 +42,6 @@ public class AdminProctoringController {
                                      ExamAdminService examAdminService) {
         this.sessionService = sessionService;
         this.eventService = eventService;
-        this.riskEngine = riskEngine;
         this.dashboardService = dashboardService;
         this.reportExportService = reportExportService;
         this.auditLogService = auditLogService;
@@ -127,15 +124,6 @@ public class AdminProctoringController {
                                                           Authentication auth) {
         verifyAttemptAccess(attemptId, auth);
         return eventService.getEventsForAttempt(attemptId, severity, type);
-    }
-
-    /**
-     * Time-decayed risk timeline, warning history, and flagged status for an attempt.
-     */
-    @GetMapping("/attempts/{attemptId}/risk-timeline")
-    public RiskTimelineResponse getRiskTimeline(@PathVariable Long attemptId, Authentication auth) {
-        verifyAttemptAccess(attemptId, auth);
-        return riskEngine.getRiskTimeline(attemptId);
     }
 
     /**

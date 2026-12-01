@@ -18,7 +18,6 @@ public record AdminAttemptSummaryResponse(
         long mediumEvents,
         long highEvents,
         long criticalEvents,
-        BigDecimal currentRiskScore,
         Boolean flaggedForReview,
         ProctoringSessionResponse proctoringSession,
         Integer totalQuestions,
@@ -28,10 +27,10 @@ public record AdminAttemptSummaryResponse(
     public AdminAttemptSummaryResponse(Long attemptId, Long examId, String studentEmail, Integer attemptNumber,
                                       String status, Instant startTime, Instant endTime, BigDecimal score,
                                       long totalEvents, long infoEvents, long lowEvents, long mediumEvents,
-                                      long highEvents, long criticalEvents, BigDecimal currentRiskScore,
+                                      long highEvents, long criticalEvents,
                                       Boolean flaggedForReview, ProctoringSessionResponse proctoringSession) {
         this(attemptId, examId, studentEmail, attemptNumber, status, startTime, endTime, score, totalEvents,
-                infoEvents, lowEvents, mediumEvents, highEvents, criticalEvents, currentRiskScore, flaggedForReview,
+                infoEvents, lowEvents, mediumEvents, highEvents, criticalEvents, flaggedForReview,
                 proctoringSession, null, null, 0);
     }
 }

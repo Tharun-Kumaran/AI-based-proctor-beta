@@ -320,11 +320,17 @@ export default function CourseCoordinatorDashboard() {
             >
               <span className={loading ? "animate-spin" : ""}>🔄</span> Refresh
             </button>
+            <Link
+              to="/admin/exams/new"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-lg shadow-emerald-600/30 flex items-center gap-2 cursor-pointer"
+            >
+              <span>+</span> Create Exam
+            </Link>
             <button
               onClick={() => setActiveTab("create-class")}
               className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-lg shadow-blue-600/30 flex items-center gap-2 cursor-pointer"
             >
-              <span>+</span> Create Class / Exam
+              <span>+</span> Create Class
             </button>
           </div>
         </div>

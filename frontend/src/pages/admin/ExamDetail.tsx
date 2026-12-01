@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
-import { api, downloadFile, isCoordinatorRole, isAdminRole, isProfessorUserRole } from "../../api/client";
+import { api, downloadFile, getCurrentUser, isCoordinatorRole, isAdminRole, isProfessorUserRole } from "../../api/client";
 import ExamSettingsTab from "./ExamSettingsTab";
 import CoordinatorStudentReportTab from "./CoordinatorStudentReportTab";
 import ProfessorStudentReportTab from "./ProfessorStudentReportTab";
@@ -15,9 +15,6 @@ import type {
   TestCase,
   RunCodeResponse,
   ProctoringEvent,
-  RiskPoint,
-  RiskTimelineResponse,
-  WarningResponse,
 } from "../../types";
 import {
   type ClassSectionItem,
@@ -36,18 +33,31 @@ export default function ExamDetail() {
   const isCoordinator = isCoordinatorRole();
   const isAdmin = isAdminRole();
   const isProfessorUser = isProfessorUserRole() || (!isCoordinator && !isAdmin);
-  const allowedTabs: Tab[] = isCoordinator
-    ? ["questions", "settings", "coordinator-report"]
-    : isProfessorUser
-    ? ["questions", "professor-report", "assign", "results", "qassign"]
-    : ["questions", "settings", "coordinator-report", "professor-report", "assign", "results", "qassign"];
+  const currentUser = getCurrentUser();
 
   const queryTab = searchParams.get("tab") as Tab | null;
   const [exam, setExam] = useState<Exam | null>(null);
-  const isClassSettingsLocked = isProfessorUser;
+  const isExamCreator = Boolean(
+    exam?.createdByEmail &&
+      currentUser?.email &&
+      exam.createdByEmail.toLowerCase() === currentUser.email.toLowerCase()
+  );
+  // Professors have full settings/publish/delete control on exams THEY created; only Coordinator-owned classes are locked
+  const isClassSettingsLocked = isProfessorUser && !isExamCreator;
+  const isCoordinatorClassView = isCoordinator && Boolean(exam?.isClass);
+  const allowedTabs: Tab[] = isCoordinatorClassView
+    ? ["questions", "settings", "coordinator-report"]
+    : isCoordinator
+    ? ["questions", "settings", "coordinator-report", "assign", "results", "qassign"]
+    : isProfessorUser && !isExamCreator
+    ? ["questions", "professor-report", "assign", "results", "qassign"]
+    : isProfessorUser
+    ? ["questions", "settings", "professor-report", "assign", "results", "qassign"]
+    : ["questions", "settings", "coordinator-report", "professor-report", "assign", "results", "qassign"];
+
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [tab, setTab] = useState<Tab>(() => {
-    if (queryTab && allowedTabs.includes(queryTab)) return queryTab;
+    if (queryTab) return queryTab;
     return "questions";
   });
   const [error, setError] = useState<string | null>(null);
@@ -98,10 +108,7 @@ export default function ExamDetail() {
   }
 
   function handleTabChange(nextTab: Tab) {
-    if (isCoordinator && (nextTab === "assign" || nextTab === "results" || nextTab === "qassign" || nextTab === "professor-report")) {
-      nextTab = "questions";
-    }
-    if (isProfessorUser && (nextTab === "settings" || nextTab === "coordinator-report")) {
+    if (exam && !allowedTabs.includes(nextTab)) {
       nextTab = "questions";
     }
     setTab(nextTab);
@@ -109,15 +116,11 @@ export default function ExamDetail() {
   }
 
   useEffect(() => {
-    if (isCoordinator && (tab === "assign" || tab === "results" || tab === "qassign" || tab === "professor-report")) {
+    if (exam && !allowedTabs.includes(tab)) {
       setTab("questions");
       setSearchParams({ tab: "questions" });
     }
-    if (isProfessorUser && (tab === "settings" || tab === "coordinator-report")) {
-      setTab("questions");
-      setSearchParams({ tab: "questions" });
-    }
-  }, [isCoordinator, isProfessorUser, tab, setSearchParams]);
+  }, [exam, isCoordinatorClassView, isClassSettingsLocked, tab, setSearchParams]);
 
   function reload() {
     Promise.all([
@@ -225,7 +228,7 @@ export default function ExamDetail() {
                 {questions.length}/{exam.numQuestions} questions added
               </span>
             )}
-            {!isProfessorUser && questions.length > exam.numQuestions && (
+            {!isClassSettingsLocked && questions.length > exam.numQuestions && (
               <button
                 type="button"
                 onClick={() => handleUpdateLimit(questions.length)}
@@ -235,7 +238,7 @@ export default function ExamDetail() {
                 Sync limit to {questions.length}
               </button>
             )}
-            {!isProfessorUser && (
+            {!isClassSettingsLocked && (
               <button
                 type="button"
                 onClick={promptChangeLimit}
@@ -249,7 +252,7 @@ export default function ExamDetail() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {!isProfessorUser ? (
+          {!isClassSettingsLocked ? (
             <>
               <button
                 type="button"
@@ -264,14 +267,14 @@ export default function ExamDetail() {
               </button>
               <button
                 type="button"
-                onClick={() => handleTabChange("coordinator-report")}
+                onClick={() => handleTabChange(isProfessorUser ? "professor-report" : "coordinator-report")}
                 className={`px-3.5 py-2 rounded-md text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  tab === "coordinator-report"
+                  tab === "coordinator-report" || tab === "professor-report"
                     ? "bg-indigo-600 text-white shadow-xs"
                     : "border border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
                 }`}
               >
-                <span>📊</span> {exam.isClass ? "Class Student Report" : "Exam Student Report"}
+                <span>📊</span> {isProfessorUser ? "Student Report" : exam.isClass ? "Class Student Report" : "Exam Student Report"}
               </button>
             </>
           ) : (
@@ -292,12 +295,12 @@ export default function ExamDetail() {
               </button>
             </div>
           )}
-          {!isProfessorUser && exam.status === "DRAFT" && (
+          {!isClassSettingsLocked && exam.status === "DRAFT" && (
             <button onClick={publish} className="bg-green-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-green-700 cursor-pointer">
               Publish Exam
             </button>
           )}
-          {!isProfessorUser && (
+          {!isClassSettingsLocked && (
             <button
               type="button"
               onClick={() => setShowDeleteModal(true)}
@@ -372,7 +375,7 @@ export default function ExamDetail() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          {isProfessorUser ? (
+          {isClassSettingsLocked ? (
             <div className="flex items-center gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 bg-slate-800/90 px-3.5 py-2 rounded-xl border border-slate-700/80 text-amber-300 text-xs font-semibold">
                 <span>🔒 Exam Schedule &amp; Timing locked by Course Coordinator</span>
@@ -388,10 +391,6 @@ export default function ExamDetail() {
               >
                 <span>📊</span> Student Report
               </button>
-            </div>
-          ) : isClassSettingsLocked ? (
-            <div className="flex items-center gap-1.5 bg-indigo-950/60 px-3 py-1.5 rounded-xl border border-indigo-700/60 text-indigo-300 text-xs font-medium">
-              <span>🏫 Class Managed by Course Coordinator (Active)</span>
             </div>
           ) : exam.status !== "CLOSED" ? (
             <>
@@ -442,15 +441,7 @@ export default function ExamDetail() {
           { id: "results", label: "Results & Integrity" },
           { id: "qassign", label: "📋 Question Assignment" },
         ]
-          .filter((t) => {
-            if (isCoordinator) {
-              // Coordinator manages questions, settings, and whole class/exam report.
-              // Assign students, results/integrity, and question assignment are delegated to Professors.
-              return t.id !== "professor-report" && t.id !== "assign" && t.id !== "results" && t.id !== "qassign";
-            }
-            if (isProfessorUser) return t.id !== "settings" && t.id !== "coordinator-report";
-            return true;
-          })
+          .filter((t) => allowedTabs.includes(t.id as Tab))
           .map((t) => (
           <button
             key={t.id}
@@ -634,11 +625,11 @@ function QuestionsTab({
   }
 
   // Coding Question Form
+  const [includeStarterCode, setIncludeStarterCode] = useState(false);
   const [codingForm, setCodingForm] = useState<{
     problemTitle: string;
     questionText: string;
     marks: number | string;
-    constraints: string;
     allowedLanguages: string;
     codeTemplate: string;
     testCases: TestCase[];
@@ -646,20 +637,8 @@ function QuestionsTab({
     problemTitle: "",
     questionText: "",
     marks: 10,
-    constraints: "1 <= n <= 10^5\nTime Limit: 5.0 seconds\nMemory Limit: 256 MB",
     allowedLanguages: "c,python,java",
-    codeTemplate: `import sys
-
-def solve():
-    input_data = sys.stdin.read().strip()
-    if not input_data:
-        return
-    # Your solution here
-    print(input_data)
-
-if __name__ == '__main__':
-    solve()
-`,
+    codeTemplate: "",
     testCases: [
       {
         input: "3\n1 2 3",
@@ -701,6 +680,7 @@ if __name__ == '__main__':
 
   // Edit question state
   const [editingQuestion, setEditingQuestion] = useState<ExamQuestion | null>(null);
+  const [editIncludeStarterCode, setEditIncludeStarterCode] = useState(false);
   const [editForm, setEditForm] = useState<{
     questionType: "MCQ" | "CODING";
     questionText: string;
@@ -711,7 +691,6 @@ if __name__ == '__main__':
     optionD: string;
     correctAnswer: number;
     problemTitle: string;
-    constraints: string;
     allowedLanguages: string;
     codeTemplate: string;
     testCases: TestCase[];
@@ -725,7 +704,6 @@ if __name__ == '__main__':
     optionD: "",
     correctAnswer: 0,
     problemTitle: "",
-    constraints: "",
     allowedLanguages: "c,python,java",
     codeTemplate: "",
     testCases: [],
@@ -733,46 +711,6 @@ if __name__ == '__main__':
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [deletingQuestionId, setDeletingQuestionId] = useState<number | null>(null);
-
-  // AI Question Generation Modal state
-  const [showAiModal, setShowAiModal] = useState(false);
-  const [aiTopics, setAiTopics] = useState(exam.subject ? `${exam.subject}` : "");
-  const [aiNumQuestions, setAiNumQuestions] = useState<number | string>(5);
-  const [aiQuestionType, setAiQuestionType] = useState<"MIXED" | "MCQ" | "CODING">("MIXED");
-  const [aiDifficulty, setAiDifficulty] = useState("Medium");
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiSuccessMsg, setAiSuccessMsg] = useState<string | null>(null);
-
-  async function handleAiGenerate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!aiTopics.trim()) {
-      setAiError("Please enter the portions or main topics of the exam.");
-      return;
-    }
-    setAiGenerating(true);
-    setAiError(null);
-    try {
-      const generated = await api.post<ExamQuestion[]>(
-        `/api/admin/exams/${exam.id}/ai-generate-questions`,
-        {
-          topics: aiTopics.trim(),
-          numQuestions: Number(aiNumQuestions),
-          questionType: aiQuestionType,
-          difficulty: aiDifficulty,
-        },
-        "admin"
-      );
-      setShowAiModal(false);
-      setAiSuccessMsg(`✨ Successfully generated and added ${generated.length} question(s) with test cases!`);
-      setTimeout(() => setAiSuccessMsg(null), 6000);
-      onAdded();
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : "Failed to generate questions with AI.");
-    } finally {
-      setAiGenerating(false);
-    }
-  }
 
   const isCoordinator = isCoordinatorRole();
   const isAdmin = isAdminRole();
@@ -848,32 +786,13 @@ if __name__ == '__main__':
   }
 
   function loadTwoSumPreset() {
+    setIncludeStarterCode(false);
     setCodingForm({
       problemTitle: "Two Sum",
       questionText: `Given an array of integers nums and an integer target, return the indices of the two numbers such that they add up to target.\n\nYou may assume that each input would have exactly one solution, and you may not use the same element twice.`,
       marks: 10,
-      constraints: "2 <= nums.length <= 10^4\n-10^9 <= nums[i] <= 10^9\n-10^9 <= target <= 10^9\nOnly one valid answer exists.",
       allowedLanguages: "c,python,java",
-      codeTemplate: `import sys
-
-def solve():
-    lines = sys.stdin.read().strip().splitlines()
-    if not lines:
-        return
-    nums = [int(x) for x in lines[0].split()]
-    target = int(lines[1].strip())
-    
-    seen = {}
-    for i, num in enumerate(nums):
-        complement = target - num
-        if complement in seen:
-            print(f"{seen[complement]} {i}")
-            return
-        seen[num] = i
-
-if __name__ == '__main__':
-    solve()
-`,
+      codeTemplate: "",
       testCases: [
         {
           input: "2 7 11 15\n9",
@@ -1116,9 +1035,8 @@ public class Solution {
         "Problem Title": "Sum of Two Numbers",
         "Question Text": "Read two integers from standard input and print their sum.",
         "Marks": 10,
-        "Constraints": "-10^5 <= a, b <= 10^5\\nTime Limit: 2.0s\\nMemory Limit: 128MB",
         "Allowed Languages": "c,python,java",
-        "Code Template": "#include <stdio.h>\\n\\nint main() {\\n    int a, b;\\n    if (scanf(\"%d %d\", &a, &b) == 2) {\\n        printf(\"%d\\\\n\", a + b);\\n    }\\n    return 0;\\n}",
+        "Code Template": "",
         "Input 1": "3 7",
         "Expected Output 1": "10",
         "Hidden 1": false,
@@ -1145,9 +1063,8 @@ public class Solution {
         "Problem Title": "Print 1 to N",
         "Question Text": "Given an integer N, print all numbers from 1 to N separated by spaces.",
         "Marks": 5,
-        "Constraints": "1 <= N <= 100",
         "Allowed Languages": "c,python,java",
-        "Code Template": "import sys\\n\\ndef solve():\\n    n = int(sys.stdin.read().strip())\\n    print(' '.join(str(i) for i in range(1, n + 1)))\\n\\nif __name__ == '__main__':\\n    solve()",
+        "Code Template": "",
         "Input 1": "5",
         "Expected Output 1": "1 2 3 4 5",
         "Hidden 1": false,
@@ -1183,9 +1100,8 @@ public class Solution {
         "Problem Title": "Sum of Two Numbers",
         "Question Text": "Read two integers from standard input and print their sum.",
         "Marks": 10,
-        "Constraints": "-10^5 <= a, b <= 10^5\\nTime Limit: 2.0s\\nMemory Limit: 128MB",
         "Allowed Languages": "c,python,java",
-        "Code Template": "#include <stdio.h>\\n\\nint main() {\\n    int a, b;\\n    if (scanf(\"%d %d\", &a, &b) == 2) {\\n        printf(\"%d\\\\n\", a + b);\\n    }\\n    return 0;\\n}",
+        "Code Template": "",
         "Input 1": "3 7",
         "Expected Output 1": "10",
         "Hidden 1": "false",
@@ -1212,9 +1128,8 @@ public class Solution {
         "Problem Title": "Print 1 to N",
         "Question Text": "Given an integer N, print all numbers from 1 to N separated by spaces.",
         "Marks": 5,
-        "Constraints": "1 <= N <= 100",
         "Allowed Languages": "c,python,java",
-        "Code Template": "import sys\\n\\ndef solve():\\n    n = int(sys.stdin.read().strip())\\n    print(' '.join(str(i) for i in range(1, n + 1)))\\n\\nif __name__ == '__main__':\\n    solve()",
+        "Code Template": "",
         "Input 1": "5",
         "Expected Output 1": "1 2 3 4 5",
         "Hidden 1": "false",
@@ -1500,9 +1415,8 @@ public class Solution {
         let problemTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
         let questionText = "Solve the coding challenge and verify against all automated test cases.";
         let marks = 10;
-        let constraints = "Time Limit: 5.0 seconds\nMemory Limit: 256 MB";
         let allowedLanguages = "c,python,java";
-        let codeTemplate = `#include <stdio.h>\n\nint main() {\n    // Read input\n    return 0;\n}`;
+        let codeTemplate = "";
 
         // If row 0 has metadata, extract it
         if (allNormRows[0]) {
@@ -1510,9 +1424,8 @@ public class Solution {
           if (r0["problemtitle"] || r0["title"]) problemTitle = r0["problemtitle"] || r0["title"];
           if (r0["questiontext"] || r0["question"] || r0["statement"]) questionText = r0["questiontext"] || r0["question"] || r0["statement"];
           if (r0["marks"] || r0["score"]) marks = Number(r0["marks"] || r0["score"]) || 10;
-          if (r0["constraints"]) constraints = r0["constraints"];
           if (r0["allowedlanguages"]) allowedLanguages = r0["allowedlanguages"];
-          if (r0["codetemplate"]) codeTemplate = r0["codetemplate"];
+          if (r0["codetemplate"] || r0["startercode"]) codeTemplate = r0["codetemplate"] || r0["startercode"];
         }
 
         for (let i = 0; i < allNormRows.length; i++) {
@@ -1540,7 +1453,6 @@ public class Solution {
             problemTitle,
             questionText,
             marks,
-            constraints,
             allowedLanguages,
             codeTemplate,
             testCases,
@@ -1603,9 +1515,8 @@ public class Solution {
 
         if (isCoding) {
           const problemTitle = title || qText.slice(0, 50) || `Coding Problem ${parsed.length + 1}`;
-          const constraints = norm["constraints"] || "Time Limit: 5.0 seconds\nMemory Limit: 256 MB";
           const allowedLanguages = norm["allowedlanguages"] || norm["languages"] || "c,python,java";
-          const codeTemplate = norm["codetemplate"] || norm["template"] || norm["startercode"] || `#include <stdio.h>\n\nint main() {\n    return 0;\n}`;
+          const codeTemplate = norm["codetemplate"] || norm["template"] || norm["startercode"] || "";
 
           // Extract all test cases from this row (single or numbered columns Input 1..N)
           const testCases = extractTestCasesFromNorm(norm);
@@ -1625,7 +1536,6 @@ public class Solution {
             problemTitle,
             questionText: qText || problemTitle,
             marks,
-            constraints,
             allowedLanguages,
             codeTemplate,
             testCases,
@@ -1725,15 +1635,16 @@ public class Solution {
           problemTitle: codingForm.problemTitle,
           questionText: codingForm.questionText,
           marks: Number(codingForm.marks) || 10,
-          constraints: codingForm.constraints,
           allowedLanguages: codingForm.allowedLanguages,
-          codeTemplate: codingForm.codeTemplate,
+          codeTemplate: includeStarterCode ? codingForm.codeTemplate : "",
           testCases: codingForm.testCases,
         }, "admin");
+        setIncludeStarterCode(false);
         setCodingForm((f) => ({
           ...f,
           problemTitle: "",
           questionText: "",
+          codeTemplate: "",
         }));
       }
       onAdded();
@@ -1751,6 +1662,7 @@ public class Solution {
       return;
     }
     setEditingQuestion(q);
+    setEditIncludeStarterCode(Boolean(q.codeTemplate && q.codeTemplate.trim().length > 0));
     setEditForm({
       questionType: (q.questionType as "MCQ" | "CODING") || "MCQ",
       questionText: q.questionText || "",
@@ -1761,7 +1673,6 @@ public class Solution {
       optionD: q.optionD || "",
       correctAnswer: q.correctAnswer ?? 0,
       problemTitle: q.problemTitle || "",
-      constraints: q.constraints || "",
       allowedLanguages: q.allowedLanguages || "c,python,java",
       codeTemplate: q.codeTemplate || "",
       testCases: (q.testCases || []).map((tc, i) => ({
@@ -1817,6 +1728,7 @@ public class Solution {
       }
       await api.put(`/api/admin/exams/${exam.id}/questions/${editingQuestion.id}`, {
         ...editForm,
+        codeTemplate: editIncludeStarterCode ? editForm.codeTemplate : "",
         marks: Number(editForm.marks) || 1,
       }, "admin");
       setEditingQuestion(null);
@@ -1851,184 +1763,6 @@ public class Solution {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* AI Question Generation Top Banner */}
-      <div className="lg:col-span-2 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border border-indigo-900/50 rounded-2xl p-5 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xl">✨</span>
-            <h3 className="font-bold text-sm sm:text-base text-white">AI Question &amp; Test Case Generator</h3>
-            <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[10px] font-bold px-2 py-0.5 rounded-full">
-              Google Gemini Powered
-            </span>
-          </div>
-          <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-            Specify the exam portions or syllabus topics, select question count and type (MCQ, Coding, or Mixed). The AI generates questions with full test cases and automatically updates the exam.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAiError(null);
-            setShowAiModal(true);
-          }}
-          className="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm hover:shadow-indigo-500/25 flex items-center gap-2 cursor-pointer shrink-0"
-        >
-          <span>✨</span> AI Generate Questions
-        </button>
-      </div>
-
-      {/* Success Notification Banner */}
-      {aiSuccessMsg && (
-        <div className="lg:col-span-2 bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between animate-fadeIn">
-          <div className="flex items-center gap-2">
-            <span>✅</span>
-            <span>{aiSuccessMsg}</span>
-          </div>
-          <button onClick={() => setAiSuccessMsg(null)} className="text-emerald-700 hover:text-emerald-900 font-bold">
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* AI GENERATE QUESTIONS MODAL */}
-      {showAiModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">✨</span>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Generate Exam Questions</h3>
-                  <p className="text-[11px] text-slate-500">Google Gemini LLM Exam Engine</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => !aiGenerating && setShowAiModal(false)}
-                disabled={aiGenerating}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg cursor-pointer disabled:opacity-50"
-              >
-                ✕
-              </button>
-            </div>
-
-            {aiError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-                {aiError}
-              </div>
-            )}
-
-            <form onSubmit={handleAiGenerate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Exam Portions / Main Topics <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={aiTopics}
-                  onChange={(e) => setAiTopics(e.target.value)}
-                  placeholder="e.g. Binary Search Trees, Heaps, Dynamic Programming, Graph Traversals (BFS/DFS)"
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Specify chapters, syllabus portions, or topics. The AI will generate technical questions with options and test cases.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Number of Questions
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={aiNumQuestions}
-                    onChange={(e) => setAiNumQuestions(e.target.value)}
-                    onBlur={() => {
-                      const val = Number(aiNumQuestions);
-                      if (aiNumQuestions === "" || isNaN(val) || val < 1) setAiNumQuestions(1);
-                      else if (val > 20) setAiNumQuestions(20);
-                    }}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Question Type
-                  </label>
-                  <select
-                    value={aiQuestionType}
-                    onChange={(e) => setAiQuestionType(e.target.value as any)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-                  >
-                    <option value="MIXED">⚡ Mixed (MCQ + Coding)</option>
-                    <option value="MCQ">📋 Multiple Choice Only</option>
-                    <option value="CODING">💻 Coding &amp; Test Cases Only</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Difficulty
-                  </label>
-                  <select
-                    value={aiDifficulty}
-                    onChange={(e) => setAiDifficulty(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-                  >
-                    <option value="Medium">Medium (Standard)</option>
-                    <option value="Easy">Easy (Foundational)</option>
-                    <option value="Hard">Hard (Competitive)</option>
-                    <option value="Balanced">Balanced Mix</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600 space-y-1">
-                <div className="font-semibold text-slate-700 flex items-center gap-1.5">
-                  <span>ℹ️</span> Automated Exam Updates:
-                </div>
-                <p>
-                  Generated questions and test cases will be validated and appended directly to the database. If this exceeds the current question limit ({exam.numQuestions}), the limit will be updated automatically.
-                </p>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAiModal(false)}
-                  disabled={aiGenerating}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={aiGenerating}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-2"
-                >
-                  {aiGenerating ? (
-                    <>
-                      <div className="animate-spin inline-block w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />
-                      <span>Generating with Gemini AI…</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>✨</span>
-                      <span>Generate &amp; Save Questions</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {isLimitReached ? (
         <div className="bg-white border border-amber-200 rounded-xl p-6 shadow-xs space-y-4 h-fit">
           <div className="flex items-center gap-3">
@@ -2260,17 +1994,6 @@ public class Solution {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Constraints</label>
-                <textarea
-                  placeholder="e.g. 1 <= nums.length <= 10^4\n-10^9 <= nums[i] <= 10^9"
-                  value={codingForm.constraints}
-                  onChange={(e) => setCodingForm((f) => ({ ...f, constraints: e.target.value }))}
-                  className="input font-mono text-xs"
-                  rows={2}
-                />
-              </div>
-
-              <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Allowed Programming Languages
                 </label>
@@ -2308,43 +2031,63 @@ public class Solution {
                 </div>
               </div>
 
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Starter Code / Solution Template
+              <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/70 space-y-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeStarterCode}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setIncludeStarterCode(checked);
+                        if (!checked) {
+                          setCodingForm((f) => ({ ...f, codeTemplate: "" }));
+                        }
+                      }}
+                      className="rounded text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Include Starter Code / Solution Template (Optional)</span>
                   </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500">Insert preset:</span>
-                    <button
-                      type="button"
-                      onClick={loadPythonTemplate}
-                      className="text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
-                    >
-                      Python
-                    </button>
-                    <button
-                      type="button"
-                      onClick={loadCTemplate}
-                      className="text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
-                    >
-                      C
-                    </button>
-                    <button
-                      type="button"
-                      onClick={loadJavaTemplate}
-                      className="text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
-                    >
-                      Java
-                    </button>
-                  </div>
+                  {includeStarterCode && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">Insert preset:</span>
+                      <button
+                        type="button"
+                        onClick={loadPythonTemplate}
+                        className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                      >
+                        Python
+                      </button>
+                      <button
+                        type="button"
+                        onClick={loadCTemplate}
+                        className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                      >
+                        C
+                      </button>
+                      <button
+                        type="button"
+                        onClick={loadJavaTemplate}
+                        className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                      >
+                        Java
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <textarea
-                  placeholder="Template code provided to students..."
-                  value={codingForm.codeTemplate}
-                  onChange={(e) => setCodingForm((f) => ({ ...f, codeTemplate: e.target.value }))}
-                  className="input font-mono text-xs bg-slate-900 text-emerald-400 p-3 leading-relaxed"
-                  rows={6}
-                />
+                {includeStarterCode ? (
+                  <textarea
+                    placeholder="Optional starter code provided to students..."
+                    value={codingForm.codeTemplate}
+                    onChange={(e) => setCodingForm((f) => ({ ...f, codeTemplate: e.target.value }))}
+                    className="input font-mono text-xs bg-slate-900 text-emerald-400 p-3 leading-relaxed"
+                    rows={6}
+                  />
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Starter code is disabled. Students will receive a clean, blank editor unless you enable this option.
+                  </p>
+                )}
               </div>
 
               {/* Test Cases Builder */}
@@ -2706,11 +2449,6 @@ public class Solution {
                   <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed line-clamp-3">
                     {q.questionText}
                   </p>
-                  {q.constraints && (
-                    <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono text-slate-600">
-                      <strong>Constraints:</strong> {q.constraints}
-                    </div>
-                  )}
                   <div className="flex items-center gap-3 pt-1 text-xs text-slate-500">
                     <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
                       {q.testCases?.length || 0} Test Cases (
@@ -2819,16 +2557,6 @@ public class Solution {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Constraints</label>
-                    <textarea
-                      rows={2}
-                      value={editForm.constraints}
-                      onChange={(e) => setEditForm((f) => ({ ...f, constraints: e.target.value }))}
-                      className="input font-mono text-xs"
-                    />
-                  </div>
-
-                  <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Allowed Programming Languages
                     </label>
@@ -2866,14 +2594,35 @@ public class Solution {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Code Template</label>
-                    <textarea
-                      rows={4}
-                      value={editForm.codeTemplate}
-                      onChange={(e) => setEditForm((f) => ({ ...f, codeTemplate: e.target.value }))}
-                      className="input font-mono text-xs bg-slate-900 text-emerald-400 p-2"
-                    />
+                  <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/70 space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={editIncludeStarterCode}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setEditIncludeStarterCode(checked);
+                          if (!checked) {
+                            setEditForm((f) => ({ ...f, codeTemplate: "" }));
+                          }
+                        }}
+                        className="rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>Include Starter Code / Template (Optional)</span>
+                    </label>
+                    {editIncludeStarterCode ? (
+                      <textarea
+                        rows={4}
+                        placeholder="Optional starter code provided to students..."
+                        value={editForm.codeTemplate}
+                        onChange={(e) => setEditForm((f) => ({ ...f, codeTemplate: e.target.value }))}
+                        className="input font-mono text-xs bg-slate-900 text-emerald-400 p-2"
+                      />
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        No starter code attached. Students will get an empty code editor.
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2 border-t border-slate-100 pt-3">
@@ -3332,6 +3081,8 @@ function AssignTab({ exam, onExamUpdated }: { exam: Exam; onExamUpdated?: (exam:
   const examId = exam.id;
   const [openToAll, setOpenToAll] = useState(Boolean(exam.openToAll));
   const [togglingOpen, setTogglingOpen] = useState(false);
+  const [requirePasskey, setRequirePasskey] = useState(Boolean(exam.requirePasskey));
+  const [togglingPasskey, setTogglingPasskey] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [emails, setEmails] = useState("");
   const [status, setStatus] = useState<string | null>(null);
@@ -3519,6 +3270,34 @@ function AssignTab({ exam, onExamUpdated }: { exam: Exam; onExamUpdated?: (exam:
   useEffect(() => {
     setOpenToAll(Boolean(exam.openToAll));
   }, [exam.openToAll]);
+
+  useEffect(() => {
+    setRequirePasskey(Boolean(exam.requirePasskey));
+  }, [exam.requirePasskey]);
+
+  async function toggleRequirePasskey() {
+    setTogglingPasskey(true);
+    const target = !requirePasskey;
+    try {
+      const updated = await api.post<Exam>(
+        `/api/admin/exams/${examId}/passkey-setting`,
+        { requirePasskey: target },
+        "admin"
+      );
+      setRequirePasskey(Boolean(updated.requirePasskey));
+      onExamUpdated?.(updated);
+      setStatus(
+        target
+          ? "✓ Exam Passkey ENABLED. Students will need their assigned passkey to enter."
+          : "✓ Exam Passkey DISABLED. Assigned students can enter directly without a passkey."
+      );
+      loadAssignments();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update passkey setting.");
+    } finally {
+      setTogglingPasskey(false);
+    }
+  }
 
   function loadAssignments() {
     setLoading(true);
@@ -3852,8 +3631,66 @@ function AssignTab({ exam, onExamUpdated }: { exam: Exam; onExamUpdated?: (exam:
         </div>
       </div>
 
-      {/* Recent Credentials Banner (When students are newly assigned) */}
-      {recentCredentials && recentCredentials.length > 0 && (
+      {/* Optional Passkey Control Card */}
+      <div
+        className={`border rounded-2xl p-5 transition-all duration-200 shadow-xs ${
+          requirePasskey
+            ? "bg-gradient-to-br from-indigo-50/90 via-blue-50/60 to-indigo-50/90 border-indigo-300"
+            : "bg-slate-50/90 border-slate-200"
+        }`}
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-lg shadow-xs ${
+                requirePasskey ? "bg-indigo-600 text-white" : "bg-slate-200 text-slate-600"
+              }`}
+            >
+              🔑
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Exam Passkey Protection (Optional)
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide ${
+                    requirePasskey
+                      ? "bg-indigo-100 text-indigo-800 border border-indigo-300"
+                      : "bg-slate-200 text-slate-700 border border-slate-300"
+                  }`}
+                >
+                  {requirePasskey ? "Passkey Enabled" : "Passkey Disabled"}
+                </span>
+              </div>
+              <p className="text-slate-600 text-xs mt-1 max-w-2xl leading-relaxed">
+                {requirePasskey
+                  ? "Each assigned student receives a unique 8-character passkey and must enter it to verify before entering this exam."
+                  : "Passkey is disabled. Assigned students can enter this exam directly using their registered account without entering an access password."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={togglingPasskey}
+            onClick={toggleRequirePasskey}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0 ${
+              requirePasskey
+                ? "bg-white text-indigo-800 border border-indigo-300 hover:bg-indigo-50"
+                : "bg-indigo-600 text-white hover:bg-indigo-700"
+            }`}
+          >
+            {togglingPasskey
+              ? "Updating..."
+              : requirePasskey
+              ? "Disable Passkey"
+              : "Enable Passkey"}
+          </button>
+        </div>
+      </div>
+
+      {/* Recent Credentials Banner (Only when Passkey is enabled & students newly assigned) */}
+      {requirePasskey && recentCredentials && recentCredentials.length > 0 && (
         <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -4423,25 +4260,31 @@ function AssignTab({ exam, onExamUpdated }: { exam: Exam; onExamUpdated?: (exam:
               >
                 <div className="space-y-0.5">
                   <p className="font-semibold text-slate-800">{a.studentEmail}</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-400">Password:</span>
-                    <span className="font-mono bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-bold tracking-wider">
-                      {a.accessPassword || "—"}
+                  {requirePasskey ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400">Passkey:</span>
+                      <span className="font-mono bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-bold tracking-wider">
+                        {a.accessPassword || "—"}
+                      </span>
+                      {a.accessPassword && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(a.accessPassword || "");
+                            setCopiedPasswordId(a.id);
+                            setTimeout(() => setCopiedPasswordId(null), 1500);
+                          }}
+                          className="text-[11px] text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                        >
+                          {copiedPasswordId === a.id ? "✓ Copied" : "Copy"}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-emerald-700 font-medium">
+                      Direct Access (No passkey required)
                     </span>
-                    {a.accessPassword && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(a.accessPassword || "");
-                          setCopiedPasswordId(a.id);
-                          setTimeout(() => setCopiedPasswordId(null), 1500);
-                        }}
-                        className="text-[11px] text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
-                      >
-                        {copiedPasswordId === a.id ? "✓ Copied" : "Copy"}
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -4543,7 +4386,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
 
   const [selectedAttempt, setSelectedAttempt] = useState<AdminAttemptSummary | null>(null);
   const [events, setEvents] = useState<ProctoringEvent[]>([]);
-  const [riskTimeline, setRiskTimeline] = useState<RiskTimelineResponse | null>(null);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const timelineSectionRef = useRef<HTMLDivElement | null>(null);
@@ -4825,13 +4667,10 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
     if (type) params.append("type", type);
     const query = params.toString() ? `?${params.toString()}` : "";
 
-    Promise.all([
-      api.get<ProctoringEvent[]>(`/api/admin/attempts/${attempt.attemptId}/events${query}`, "admin"),
-      api.get<RiskTimelineResponse>(`/api/admin/attempts/${attempt.attemptId}/risk-timeline`, "admin"),
-    ])
-      .then(([evs, rtl]) => {
+    api
+      .get<ProctoringEvent[]>(`/api/admin/attempts/${attempt.attemptId}/events${query}`, "admin")
+      .then((evs) => {
         setEvents(evs);
-        setRiskTimeline(rtl);
       })
       .catch((e) => setTimelineError(e.message))
       .finally(() => setEventsLoading(false));
@@ -5142,7 +4981,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
                 <th className="px-4 py-3 whitespace-nowrap font-semibold">Status</th>
                 <th className="px-4 py-3 whitespace-nowrap font-semibold">Score</th>
                 <th className="px-4 py-3 whitespace-nowrap font-semibold text-center">Questions</th>
-                <th className="px-4 py-3 whitespace-nowrap font-semibold">Risk Score</th>
                 <th className="px-4 py-3 whitespace-nowrap font-semibold">Strikes</th>
                 <th className="px-4 py-3 whitespace-nowrap font-semibold">Review</th>
                 <th className="px-4 py-3 whitespace-nowrap font-semibold">Live Media</th>
@@ -5152,14 +4990,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredAttempts.map((a) => {
-                const scoreVal = a.currentRiskScore ?? 0;
-                const riskBadgeClass =
-                  scoreVal >= 75
-                    ? "bg-rose-100 text-rose-800 border-rose-200"
-                    : scoreVal >= 40
-                    ? "bg-amber-100 text-amber-800 border-amber-200"
-                    : "bg-emerald-100 text-emerald-800 border-emerald-200";
-
                 const dateInfo = formatAttemptTime(a.startTime);
 
                 return (
@@ -5209,11 +5039,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
                       ) : (
                         <span className="text-slate-400 text-xs">—</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${riskBadgeClass}`}>
-                        {scoreVal.toFixed(1)}
-                      </span>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {(a.warningStrikes ?? 0) > 0 ? (
@@ -5386,7 +5211,7 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
                 <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
                   Attempt #{selectedAttempt.attemptNumber}
                 </span>
-                {riskTimeline?.flaggedForReview && (
+                {selectedAttempt.flaggedForReview && (
                   <span className="bg-rose-600 text-white text-xs font-bold px-2 py-0.5 rounded tracking-wide">
                     FLAGGED FOR REVIEW
                   </span>
@@ -5397,8 +5222,7 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
                 {selectedAttempt.endTime
                   ? `Ended: ${new Date(selectedAttempt.endTime).toLocaleTimeString()}`
                   : "Currently In Progress"}{" "}
-                &middot; Score: {selectedAttempt.score ?? "—"} &middot; Current Risk Score:{" "}
-                <strong className="text-slate-800">{Number(riskTimeline?.currentRiskScore ?? 0).toFixed(1)}</strong>
+                &middot; Score: {selectedAttempt.score ?? "—"}
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -5498,56 +5322,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
               <span>📁 Put Everything in a File (Export PDF)</span>
             </button>
           </div>
-
-          {/* SVG Risk Score Line Chart */}
-          {riskTimeline && (
-            <RiskScoreChart history={riskTimeline.scoreHistory} />
-          )}
-
-          {/* Warnings History */}
-          {riskTimeline && riskTimeline.warnings && riskTimeline.warnings.length > 0 && (
-            <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-4">
-              <div className="flex items-center justify-between mb-2.5">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                  Issued Warnings ({riskTimeline.warnings.length} / {maxStrikes} Strikes Allowed)
-                </h4>
-                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded">
-                  {exam?.isClass ? "Class Exam: 10 Strikes Maximum" : "Standard Exam: 3 Strikes Maximum"}
-                </span>
-              </div>
-              <div className="space-y-2">
-                {riskTimeline.warnings.map((w: WarningResponse) => (
-                  <div
-                    key={w.id}
-                    className="bg-white border border-amber-200 rounded p-2.5 flex items-start justify-between gap-4 text-xs shadow-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span
-                          className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                            w.level === 1
-                              ? "bg-blue-100 text-blue-800"
-                              : w.level === 2
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-rose-100 text-rose-800"
-                          }`}
-                        >
-                          Tier {w.level} Warning
-                        </span>
-                        <span className="text-slate-400 font-mono">
-                          {new Date(w.createdAt).toLocaleTimeString()}
-                        </span>
-                      </div>
-                      <p className="text-slate-800 font-medium">{w.message}</p>
-                    </div>
-                    <span className="text-slate-500 font-semibold shrink-0">
-                      Score: {Number(w.riskScoreAtTime ?? 0).toFixed(1)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Photo Evidence Gallery for Human Proctor Monitoring */}
           {(() => {
@@ -5808,123 +5582,6 @@ function ResultsTab({ examId, exam }: { examId: number; exam?: Exam }) {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function RiskScoreChart({ history }: { history: RiskPoint[] }) {
-  if (!history || history.length === 0) {
-    return (
-      <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-center">
-        <p className="text-slate-400 text-xs">No proctoring event points recorded yet for this session.</p>
-      </div>
-    );
-  }
-
-  const width = 640;
-  const height = 150;
-  const padding = { top: 15, right: 20, bottom: 25, left: 35 };
-
-  const innerWidth = width - padding.left - padding.right;
-  const innerHeight = height - padding.top - padding.bottom;
-
-  // Risk score is strictly calculated and scaled out of 100
-  const maxScore = 100;
-
-  const points = history.map((pt, i) => {
-    const rawVal = Number(pt.score ?? (pt as any).riskScore ?? 0);
-    const scoreVal = Math.max(0, Math.min(100, isNaN(rawVal) ? 0 : rawVal));
-    const x =
-      padding.left + (history.length === 1 ? innerWidth / 2 : (i / Math.max(1, history.length - 1)) * innerWidth);
-    const y = padding.top + innerHeight - (scoreVal / maxScore) * innerHeight;
-    return { x, y, scoreVal, ...pt };
-  });
-
-  const pathD = points.reduce(
-    (acc, pt, i) => `${acc} ${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
-    ""
-  );
-
-  const lastPoint = points[points.length - 1];
-  const firstPoint = points[0];
-  const areaD = `${pathD} L ${(lastPoint?.x ?? 0).toFixed(1)} ${
-    padding.top + innerHeight
-  } L ${(firstPoint?.x ?? 0).toFixed(1)} ${padding.top + innerHeight} Z`;
-
-  const thresholdY = padding.top + innerHeight - (75 / maxScore) * innerHeight;
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
-      <div className="flex justify-between items-center mb-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-          Risk Score Timeline (Time-Decayed Dynamics)
-        </h4>
-        <span className="text-[11px] text-slate-400 font-medium">Flagging Threshold: 75 pts</span>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible">
-        {/* Y Grid lines */}
-        {[0, 25, 50, 75, 100].map((val) => {
-          const y = padding.top + innerHeight - (val / maxScore) * innerHeight;
-          return (
-            <g key={val}>
-              <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="#f1f5f9" strokeWidth="1" />
-              <text x={padding.left - 6} y={y + 3} textAnchor="end" fontSize="9" fill="#94a3b8" fontFamily="monospace">
-                {val}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* 75-point Review Threshold line */}
-        <line
-          x1={padding.left}
-          y1={thresholdY}
-          x2={width - padding.right}
-          y2={thresholdY}
-          stroke="#f87171"
-          strokeDasharray="4 3"
-          strokeWidth="1.2"
-        />
-        <text
-          x={width - padding.right - 4}
-          y={thresholdY - 4}
-          textAnchor="end"
-          fontSize="9"
-          fill="#ef4444"
-          fontWeight="600"
-        >
-          Review Level (75)
-        </text>
-
-        {/* Area fill */}
-        <defs>
-          <linearGradient id="riskAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.25" />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
-        <path d={areaD} fill="url(#riskAreaGrad)" />
-
-        {/* Line */}
-        <path d={pathD} fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-
-        {/* Points */}
-        {points.map((pt, i) => (
-          <circle
-            key={i}
-            cx={pt.x}
-            cy={pt.y}
-            r={pt.scoreVal >= 75 ? 4.5 : 3}
-            fill={pt.scoreVal >= 75 ? "#ef4444" : "#2563eb"}
-            stroke="#ffffff"
-            strokeWidth="1.5"
-          >
-            <title>{`${pt.eventType || "Event"}: ${pt.scoreVal.toFixed(1)} (${new Date(
-              pt.timestamp
-            ).toLocaleTimeString()})`}</title>
-          </circle>
-        ))}
-      </svg>
     </div>
   );
 }

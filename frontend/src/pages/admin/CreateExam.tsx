@@ -39,6 +39,8 @@ export default function CreateExam() {
     randomizeQuestions: boolean;
     randomizeOptions: boolean;
     maxAttempts: number | string;
+    unlimitedAttempts: boolean;
+    requirePasskey: boolean;
     webcamRequired: boolean;
     microphoneRequired: boolean;
     screenRequired: boolean;
@@ -58,6 +60,8 @@ export default function CreateExam() {
     randomizeQuestions: true,
     randomizeOptions: true,
     maxAttempts: 1,
+    unlimitedAttempts: false,
+    requirePasskey: false,
     webcamRequired: true,
     microphoneRequired: true,
     screenRequired: true,
@@ -123,7 +127,9 @@ export default function CreateExam() {
         numQuestions: Math.max(1, Number(form.numQuestions) || 10),
         passingMarks: Math.max(0, Number(form.passingMarks) || 0),
         negativeMarking: Math.max(0, Number(form.negativeMarking) || 0),
-        maxAttempts: Math.max(1, Number(form.maxAttempts) || 1),
+        maxAttempts: form.unlimitedAttempts ? null : Math.max(1, Number(form.maxAttempts) || 1),
+        requirePasskey: form.requirePasskey,
+        isClass: false,
         audioInputLevel: Math.max(1, Math.min(100, Number(form.audioInputLevel) || 20)),
         maxWarnings: Math.max(1, Math.min(100, Number(form.maxWarnings) || 3)),
         startAt: new Date(form.startAt).toISOString(),
@@ -244,28 +250,44 @@ export default function CreateExam() {
             />
           </Field>
           <Field label="Max Attempts">
-            <input
-              type="number"
-              min={1}
-              value={form.maxAttempts}
-              onChange={(e) => set("maxAttempts", e.target.value)}
-              onBlur={() => {
-                if (form.maxAttempts === "" || Number(form.maxAttempts) < 1) {
-                  set("maxAttempts", 1);
-                }
-              }}
-              className="input"
-            />
+            <div className="space-y-1.5">
+              <input
+                type="number"
+                min={1}
+                disabled={form.unlimitedAttempts}
+                value={form.unlimitedAttempts ? "" : form.maxAttempts}
+                placeholder={form.unlimitedAttempts ? "Unlimited" : "1"}
+                onChange={(e) => set("maxAttempts", e.target.value)}
+                onBlur={() => {
+                  if (!form.unlimitedAttempts && (form.maxAttempts === "" || Number(form.maxAttempts) < 1)) {
+                    set("maxAttempts", 1);
+                  }
+                }}
+                className="input disabled:bg-slate-100 disabled:text-slate-400"
+              />
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.unlimitedAttempts}
+                  onChange={(e) => set("unlimitedAttempts", e.target.checked)}
+                />
+                <span>Unlimited attempts</span>
+              </label>
+            </div>
           </Field>
         </div>
-        <div className="flex gap-6">
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+        <div className="flex flex-wrap gap-6">
+          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
             <input type="checkbox" checked={form.randomizeQuestions} onChange={(e) => set("randomizeQuestions", e.target.checked)} />
             Randomize question order
           </label>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
             <input type="checkbox" checked={form.randomizeOptions} onChange={(e) => set("randomizeOptions", e.target.checked)} />
             Randomize option order
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={form.requirePasskey} onChange={(e) => set("requirePasskey", e.target.checked)} />
+            Require Exam Passkey (Optional — can also be toggled in Assign Students)
           </label>
         </div>
 

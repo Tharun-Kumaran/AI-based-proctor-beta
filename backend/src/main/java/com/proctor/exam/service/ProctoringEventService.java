@@ -20,20 +20,23 @@ public class ProctoringEventService {
     private final ProctoringEventRepository eventRepository;
     private final ProctoringSessionService sessionService;
     private final ExamAttemptRepository attemptRepository;
-    private final RiskEngine riskEngine;
+    private final WarningRepository warningRepository;
+    private final AuditLogService auditLogService;
     private final ExamAnswerRepository answerRepository;
     private final ExamQuestionRepository questionRepository;
 
     public ProctoringEventService(ProctoringEventRepository eventRepository,
                                   ProctoringSessionService sessionService,
                                   ExamAttemptRepository attemptRepository,
-                                  RiskEngine riskEngine,
+                                  WarningRepository warningRepository,
+                                  AuditLogService auditLogService,
                                   ExamAnswerRepository answerRepository,
                                   ExamQuestionRepository questionRepository) {
         this.eventRepository = eventRepository;
         this.sessionService = sessionService;
         this.attemptRepository = attemptRepository;
-        this.riskEngine = riskEngine;
+        this.warningRepository = warningRepository;
+        this.auditLogService = auditLogService;
         this.answerRepository = answerRepository;
         this.questionRepository = questionRepository;
     }
@@ -80,9 +83,40 @@ public class ProctoringEventService {
         List<ProctoringEvent> saved = eventRepository.saveAll(toSave);
         saveEvidenceImagesToDisk(attempt.getId(), saved);
         for (ProctoringEvent ev : saved) {
-            riskEngine.evaluateRiskOnEvent(attempt, ev);
+            evaluateReviewFlagOnEvent(attempt, ev);
         }
         return saved.stream().map(this::toResponse).toList();
+    }
+
+    private void evaluateReviewFlagOnEvent(ExamAttempt attempt, ProctoringEvent latestEvent) {
+        if (!"IN_PROGRESS".equals(attempt.getStatus())) {
+            return;
+        }
+        Exam exam = attempt.getExam();
+        int maxWarnings = exam != null ? exam.getMaxWarnings() : 10;
+        long warningStrikes = eventRepository.countByAttemptIdAndEventType(attempt.getId(), "WARNING_STRIKE");
+        boolean isSevere = "CRITICAL".equalsIgnoreCase(latestEvent.getSeverity())
+                || "HIGH".equalsIgnoreCase(latestEvent.getSeverity());
+
+        if ((isSevere || warningStrikes >= maxWarnings) && !Boolean.TRUE.equals(attempt.getFlaggedForReview())) {
+            attempt.setFlaggedForReview(true);
+            attemptRepository.save(attempt);
+            auditLogService.logSystem("ATTEMPT_AUTO_FLAGGED",
+                    "Attempt ID " + attempt.getId() + " (" + attempt.getStudentEmail() + ") flagged for administrative review (event: " + latestEvent.getEventType() + ")");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public WarningResponse getLatestWarning(Long attemptId) {
+        return warningRepository.findTopByAttemptIdOrderByCreatedAtDesc(attemptId)
+                .map(w -> new WarningResponse(
+                        w.getId(),
+                        w.getAttempt().getId(),
+                        w.getLevel(),
+                        w.getMessage(),
+                        w.getCreatedAt()
+                ))
+                .orElse(null);
     }
 
     private void saveEvidenceImagesToDisk(Long attemptId, List<ProctoringEvent> events) {
@@ -275,10 +309,6 @@ public class ProctoringEventService {
             }
 
             ProctoringSessionResponse sessionResp = sessionService.findSessionResponse(a.getId()).orElse(null);
-
-            List<ProctoringEvent> allEvents = eventRepository.findByAttemptIdOrderByOccurredAtAsc(a.getId());
-            Map<String, Integer> weights = riskEngine.resolveWeights(a.getExam());
-            BigDecimal currentScore = riskEngine.computeDecayedRiskScore(allEvents, weights, Instant.now());
             Boolean flagged = Boolean.TRUE.equals(a.getFlaggedForReview());
 
             int warningStrikes = (int) eventRepository.countByAttemptIdAndEventType(a.getId(), "WARNING_STRIKE");
@@ -320,7 +350,6 @@ public class ProctoringEventService {
                     severityCounts.getOrDefault("MEDIUM", 0L),
                     severityCounts.getOrDefault("HIGH", 0L),
                     severityCounts.getOrDefault("CRITICAL", 0L),
-                    currentScore,
                     flagged,
                     sessionResp,
                     totalQuestions,

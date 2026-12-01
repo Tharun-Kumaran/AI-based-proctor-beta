@@ -54,22 +54,61 @@ public class AdminDashboardService {
     private List<Long> getProfessorOrExaminerExamIds(String staffEmail) {
         if (staffEmail == null || staffEmail.isBlank()) return null;
         String email = staffEmail.trim().toLowerCase();
+
+        // Check active Spring Security role first so dual-role users (Coordinator <-> Professor) respect their active workspace
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean activeRoleIsAdmin = false;
+        boolean activeRoleIsCoordinator = false;
+        boolean activeRoleIsProf = false;
+        if (auth != null && auth.getAuthorities() != null) {
+            for (var a : auth.getAuthorities()) {
+                String r = a.getAuthority().toUpperCase();
+                if ("ROLE_ADMIN".equals(r) || "ROLE_SUPER_ADMIN".equals(r)) activeRoleIsAdmin = true;
+                else if ("ROLE_COURSE_COORDINATOR".equals(r)) activeRoleIsCoordinator = true;
+                else if ("ROLE_PROFESSOR".equals(r) || "ROLE_FACULTY".equals(r) || "ROLE_EXAMINER".equals(r)) activeRoleIsProf = true;
+            }
+        }
+        if (activeRoleIsAdmin) return null;
+
         Admin admin = adminRepository.findByEmail(email).orElse(null);
         Professor prof = professorRepository.findByEmailIgnoreCase(email).orElse(null);
 
-        boolean isProfessorRole = (admin != null && ("EXAMINER".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "PROFESSOR".equalsIgnoreCase(admin.getRole())))
+        if (activeRoleIsCoordinator || (!activeRoleIsProf && admin != null && "COURSE_COORDINATOR".equalsIgnoreCase(admin.getRole()))) {
+            return null;
+        }
+
+        boolean isProfessorRole = activeRoleIsProf
+                || (admin != null && ("EXAMINER".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "PROFESSOR".equalsIgnoreCase(admin.getRole())))
                 || (prof != null);
         if (!isProfessorRole) return null;
 
         Long adminId = admin != null ? admin.getId() : null;
         Long profId = prof != null ? prof.getId() : null;
+        String profDept = prof != null ? prof.getDepartment() : (admin != null ? admin.getDepartment() : null);
 
         return examRepository.findAll().stream()
-                .filter(e -> (adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId))
+                .filter(e -> (e.getCreatedByEmail() != null && e.getCreatedByEmail().equalsIgnoreCase(email))
+                        || (adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId))
                         || (e.getAssignedProfessorEmail() != null && e.getAssignedProfessorEmail().equalsIgnoreCase(email))
-                        || (e.getAssignedProfessorId() != null && ((adminId != null && e.getAssignedProfessorId().equals(adminId)) || (profId != null && e.getAssignedProfessorId().equals(profId)))))
+                        || (e.getAssignedProfessorId() != null && ((adminId != null && e.getAssignedProfessorId().equals(adminId)) || (profId != null && e.getAssignedProfessorId().equals(profId))))
+                        || isAssignedToAllInDept(e, profDept))
                 .map(Exam::getId)
                 .toList();
+    }
+
+    private boolean isAssignedToAllInDept(Exam e, String profDept) {
+        if (!Boolean.TRUE.equals(e.getAssignedToAllProfessors())
+                && !"ALL_PROFESSORS".equalsIgnoreCase(e.getAssignedProfessorEmail())) {
+            return false;
+        }
+        if (profDept == null || profDept.isBlank()) return true;
+        if (profDept.equalsIgnoreCase(e.getSubject())) return true;
+        if (e.getCreatedBy() != null) {
+            Admin creator = adminRepository.findById(e.getCreatedBy()).orElse(null);
+            if (creator != null && profDept.equalsIgnoreCase(creator.getDepartment())) return true;
+        }
+        return false;
     }
 
     @Transactional(readOnly = true)
@@ -130,21 +169,21 @@ public class AdminDashboardService {
             List<Exam> examinerExams = examRepository.findAllById(examIds);
             long activeExams = examinerExams.stream().filter(e -> "PUBLISHED".equalsIgnoreCase(e.getStatus())).count();
             long totalAttempts = attemptRepository.countByExamIdIn(examIds);
-            long highRiskSessionsFlagged = attemptRepository.countByExamIdInAndFlaggedForReviewTrue(examIds);
+            long flaggedSessionsCount = attemptRepository.countByExamIdInAndFlaggedForReviewTrue(examIds);
             Double avg = attemptRepository.findAverageScoreInExamIds(examIds);
             double avgScore = avg != null ? Math.round(avg * 100.0) / 100.0 : 0.0;
 
-            return new DashboardStatsResponse(activeExams, totalAttempts, highRiskSessionsFlagged, avgScore);
+            return new DashboardStatsResponse(activeExams, totalAttempts, flaggedSessionsCount, avgScore);
         }
 
         long activeExams = examRepository.countByStatus("PUBLISHED");
         long totalAttempts = attemptRepository.count();
-        long highRiskSessionsFlagged = attemptRepository.countByFlaggedForReviewTrue();
+        long flaggedSessionsCount = attemptRepository.countByFlaggedForReviewTrue();
         Double avg = attemptRepository.findAverageScore();
         double avgScore = avg != null ? Math.round(avg * 100.0) / 100.0 : 0.0;
 
         return new DashboardStatsResponse(
-                activeExams, totalAttempts, highRiskSessionsFlagged, avgScore);
+                activeExams, totalAttempts, flaggedSessionsCount, avgScore);
     }
 
     @Transactional(readOnly = true)

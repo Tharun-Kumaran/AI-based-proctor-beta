@@ -145,6 +145,16 @@ public class Exam {
     @Column(name = "created_by")
     private Long createdBy;
 
+    @Column(name = "created_by_email")
+    private String createdByEmail;
+
+    @Column(name = "created_by_role", length = 50)
+    private String createdByRole;
+
+    @Column(name = "require_passkey", nullable = false)
+    @Builder.Default
+    private Boolean requirePasskey = false;
+
     @Column(name = "assigned_professor_id")
     private Long assignedProfessorId;
 

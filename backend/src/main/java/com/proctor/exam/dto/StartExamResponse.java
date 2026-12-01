@@ -20,7 +20,9 @@ public record StartExamResponse(
         List<Long> completedQuestionIds,
         Integer firstIncompleteQuestionIndex,
         Integer warningStrikes,
-        Integer maxWarnings
+        Integer maxWarnings,
+        Integer attemptNumber,
+        Integer maxAttempts
 ) {
     public record SavedCodeAnswer(String code, String language) {}
 }

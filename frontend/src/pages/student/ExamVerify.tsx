@@ -26,6 +26,8 @@ interface PublicExamDetails {
   locationRequired: boolean;
   openToAll: boolean;
   isClass?: boolean;
+  requirePasskey?: boolean;
+  maxAttempts?: number | null;
   assignedProfessorName?: string;
 }
 
@@ -58,8 +60,8 @@ export default function ExamVerify() {
           })
         );
 
-        // If it's a class, no access password or examination access screen is needed! Auto-verify and proceed directly.
-        if (data.isClass) {
+        // If Passkey is NOT required and the student is already logged in, auto-verify and proceed directly!
+        if (!data.requirePasskey && (currentUser?.email || email.trim())) {
           try {
             setSubmitting(true);
             const studentEmail = currentUser?.email || email.trim();
@@ -92,7 +94,7 @@ export default function ExamVerify() {
               return;
             }
           } catch (autoErr: any) {
-            console.warn("Class auto-verify error:", autoErr);
+            console.warn("Direct auto-verify error:", autoErr);
             setError(autoErr instanceof Error ? autoErr.message : "Verification error");
           } finally {
             setSubmitting(false);
@@ -156,9 +158,9 @@ export default function ExamVerify() {
             {examMeta?.isClass ? "Class Access" : "Examination Access"}
           </h1>
           <p className="text-slate-500 text-xs mt-1">
-            {examMeta?.isClass
-              ? "Confirm your details to enter the class session"
-              : "Verify your registered email and assigned access password to proceed"}
+            {examMeta?.requirePasskey
+              ? "Verify your registered email and assigned passkey to proceed"
+              : "Confirm your details to enter the session"}
           </p>
         </div>
 
@@ -252,11 +254,11 @@ export default function ExamVerify() {
             />
           </div>
 
-          {!examMeta?.isClass && (
+          {examMeta?.requirePasskey && (
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Exam Access Password
+                  Exam Passkey / Access Password
                 </label>
                 <button
                   type="button"
@@ -272,11 +274,11 @@ export default function ExamVerify() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition tracking-wider"
-                placeholder="Enter 8-digit access password"
+                placeholder="Enter assigned passkey"
                 autoComplete="current-password"
               />
               <p className="text-[11px] text-slate-400 mt-1">
-                Generated and provided to you when your email was assigned to this examination.
+                Provided by your instructor when Passkey protection is enabled for this exam.
               </p>
             </div>
           )}

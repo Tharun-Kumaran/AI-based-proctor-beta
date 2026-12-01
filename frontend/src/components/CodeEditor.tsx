@@ -164,7 +164,7 @@ export default function CodeEditor({
 
   const [language, setLanguage] = useState(() => computeValidLanguage(initialLanguage));
   const [code, setCode] = useState(
-    initialCode || getTemplateForLanguage(computeValidLanguage(initialLanguage))
+    initialCode !== undefined ? initialCode : getTemplateForLanguage(computeValidLanguage(initialLanguage))
   );
 
   // Font size configuration (Defaults to 15px for clarity)
@@ -220,6 +220,11 @@ export default function CodeEditor({
 
   function handleLanguageChange(newLang: string) {
     setLanguage(newLang);
+    // If the question creator explicitly omitted starter code (initialCode === ""), keep editor clean when switching languages
+    if (initialCode === "" && !code) {
+      onCodeChange?.("", newLang);
+      return;
+    }
     const template = getTemplateForLanguage(newLang);
     const isDefault =
       !code ||
@@ -228,7 +233,7 @@ export default function CodeEditor({
       code === DEFAULT_CPP_TEMPLATE ||
       code === DEFAULT_JAVA_TEMPLATE ||
       code === DEFAULT_JS_TEMPLATE;
-    if (isDefault) {
+    if (isDefault && initialCode === undefined) {
       setCode(template);
       onCodeChange?.(template, newLang);
     } else {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as XLSX from "xlsx";
-import { api, isCoordinatorRole, isAdminRole, isProfessorUserRole } from "../../api/client";
+import { api, getCurrentUser, isCoordinatorRole, isAdminRole, isProfessorUserRole } from "../../api/client";
 import type { Exam } from "../../types";
 
 function toLocalInputValue(iso?: string | null) {
@@ -21,8 +21,15 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
   const isCoordinator = isCoordinatorRole();
   const isAdmin = isAdminRole();
   const isProfessorUser = isProfessorUserRole() || (!isCoordinator && !isAdmin);
+  const currentUser = getCurrentUser();
+  const isExamCreator = Boolean(
+    exam.createdByEmail &&
+      currentUser?.email &&
+      exam.createdByEmail.toLowerCase() === currentUser.email.toLowerCase()
+  );
 
-  if (isProfessorUser) {
+  // Only lock settings when a Professor is viewing a Coordinator/Admin-owned class they did NOT create
+  if (isProfessorUser && !isExamCreator) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs text-center max-w-2xl mx-auto my-8">
         <div className="w-16 h-16 bg-amber-50 rounded-2xl border border-amber-200 flex items-center justify-center mx-auto mb-4 text-3xl">
@@ -30,8 +37,8 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
         </div>
         <h2 className="text-xl font-bold text-slate-900 mb-2">Exam Settings &amp; Timing Locked</h2>
         <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-          Exam settings, question limits, timing, and security parameters are strictly managed by your Course Coordinator.
-          As an assigned Professor, you can add questions and assign students in their respective tabs.
+          Settings for this assigned class are managed by your Course Coordinator.
+          You can add questions and assign students in their respective tabs, or fully configure settings on exams that you create.
         </p>
         {onSwitchToQuestions && (
           <button
@@ -46,8 +53,8 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
     );
   }
 
-  const isClassSettingsLocked = Boolean(exam.isClass) && isProfessorUser;
-  const isClassPolicy = isCoordinator || Boolean(exam.isClass);
+  const isClassSettingsLocked = false;
+  const isClassPolicy = Boolean(exam.isClass);
   const [form, setForm] = useState<{
     name: string;
     description: string;
@@ -61,6 +68,8 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
     randomizeQuestions: boolean;
     randomizeOptions: boolean;
     maxAttempts: number | string;
+    unlimitedAttempts: boolean;
+    requirePasskey: boolean;
     webcamRequired: boolean;
     microphoneRequired: boolean;
     screenRequired: boolean;
@@ -80,7 +89,9 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
     negativeMarking: exam.negativeMarking ?? 0,
     randomizeQuestions: exam.randomizeQuestions ?? true,
     randomizeOptions: exam.randomizeOptions ?? true,
-    maxAttempts: exam.maxAttempts || 1,
+    maxAttempts: exam.maxAttempts ?? 1,
+    unlimitedAttempts: exam.maxAttempts == null,
+    requirePasskey: Boolean(exam.requirePasskey),
     webcamRequired: exam.webcamRequired ?? true,
     microphoneRequired: exam.microphoneRequired ?? true,
     screenRequired: exam.screenRequired ?? true,
@@ -166,7 +177,9 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
       negativeMarking: exam.negativeMarking ?? 0,
       randomizeQuestions: exam.randomizeQuestions ?? true,
       randomizeOptions: exam.randomizeOptions ?? true,
-      maxAttempts: exam.maxAttempts || 1,
+      maxAttempts: exam.maxAttempts ?? 1,
+      unlimitedAttempts: exam.maxAttempts == null,
+      requirePasskey: Boolean(exam.requirePasskey),
       webcamRequired: exam.webcamRequired ?? true,
       microphoneRequired: exam.microphoneRequired ?? true,
       screenRequired: exam.screenRequired ?? true,
@@ -203,7 +216,9 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
         ...form,
         durationMinutes: isClassPolicy ? null : (form.durationMinutes ? Math.max(1, Number(form.durationMinutes)) : null),
         numQuestions: Math.max(1, Number(form.numQuestions) || 10),
-        maxAttempts: isClassPolicy ? null : (form.maxAttempts ? Math.max(1, Number(form.maxAttempts)) : null),
+        maxAttempts: form.unlimitedAttempts ? null : (form.maxAttempts ? Math.max(1, Number(form.maxAttempts)) : 1),
+        unlimitedAttempts: form.unlimitedAttempts,
+        requirePasskey: form.requirePasskey,
         passingMarks: isClassPolicy ? null : (form.passingMarks !== "" && form.passingMarks != null ? Math.max(0, Number(form.passingMarks)) : null),
         negativeMarking: isClassPolicy ? null : (form.negativeMarking !== "" && form.negativeMarking != null ? Math.max(0, Number(form.negativeMarking)) : null),
         audioInputLevel: Math.max(1, Math.min(100, Number(form.audioInputLevel) || 20)),
@@ -440,7 +455,7 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
             <span>🎯</span> Questions, Scoring &amp; Attempts
           </h3>
 
-          <div className={`grid grid-cols-1 ${isClassPolicy ? "" : "sm:grid-cols-2 md:grid-cols-4"} gap-4`}>
+          <div className={`grid grid-cols-1 ${isClassPolicy ? "sm:grid-cols-2" : "sm:grid-cols-2 md:grid-cols-4"} gap-4`}>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Question Limit *</label>
               <input
@@ -459,26 +474,35 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
               <span className="text-[11px] text-slate-400 mt-0.5 block">Questions served to student</span>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Max Attempts</label>
+              <input
+                type="number"
+                min={1}
+                disabled={form.unlimitedAttempts}
+                value={form.unlimitedAttempts ? "" : form.maxAttempts}
+                placeholder={form.unlimitedAttempts ? "Unlimited" : "1"}
+                onChange={(e) => set("maxAttempts", e.target.value)}
+                onBlur={() => {
+                  if (!form.unlimitedAttempts && (form.maxAttempts === "" || Number(form.maxAttempts) < 1)) {
+                    set("maxAttempts", 1);
+                  }
+                }}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold disabled:bg-slate-100 disabled:text-slate-400"
+              />
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 mt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.unlimitedAttempts}
+                  onChange={(e) => set("unlimitedAttempts", e.target.checked)}
+                  className="rounded text-blue-600"
+                />
+                <span>Unlimited attempts (answers saved across attempts)</span>
+              </label>
+            </div>
+
             {!isClassPolicy && (
               <>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Max Attempts *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={form.maxAttempts}
-                    onChange={(e) => set("maxAttempts", e.target.value)}
-                    onBlur={() => {
-                      if (form.maxAttempts === "" || Number(form.maxAttempts) < 1) {
-                        set("maxAttempts", 1);
-                      }
-                    }}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
-                  />
-                  <span className="text-[11px] text-slate-400 mt-0.5 block">Allowed student retries</span>
-                </div>
-
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Passing Marks</label>
                   <input
@@ -536,6 +560,16 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
                 className="rounded text-blue-600 focus:ring-blue-500"
               />
               Randomize Option (A/B/C/D) Order
+            </label>
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.requirePasskey}
+                onChange={(e) => set("requirePasskey", e.target.checked)}
+                className="rounded text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>🔑 Require Exam Passkey (Optional — also toggleable in Assign Students)</span>
             </label>
           </div>
         </div>

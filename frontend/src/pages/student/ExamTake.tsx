@@ -3394,14 +3394,6 @@ export default function ExamTake() {
                   ))}
                 </div>
               )}
-
-              {/* Constraints */}
-              {q.constraints && (
-                <div className="bg-amber-50/60 border border-amber-200 rounded-lg p-3 text-xs space-y-1">
-                  <div className="font-bold text-amber-900 font-sans">Constraints:</div>
-                  <pre className="font-mono text-amber-800 whitespace-pre-wrap">{q.constraints}</pre>
-                </div>
-              )}
             </div>
 
             {/* Right: Code Editor & Test Runner */}

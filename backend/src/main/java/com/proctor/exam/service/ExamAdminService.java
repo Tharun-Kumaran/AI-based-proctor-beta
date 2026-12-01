@@ -27,7 +27,6 @@ public class ExamAdminService {
     private final AdminRepository adminRepository;
     private final AuditLogService auditLogService;
     private final jakarta.persistence.EntityManager entityManager;
-    private final AiProxyService aiProxyService;
     private final StudentQuestionAssignmentRepository sqaRepository;
     private final ExamAttemptRepository examAttemptRepository;
     private final ProfessorRepository professorRepository;
@@ -35,7 +34,6 @@ public class ExamAdminService {
     private final ExamAnswerRepository answerRepository;
     private final ProctoringEventRepository proctoringEventRepository;
     private final ProctoringSessionRepository proctoringSessionRepository;
-    private final RiskEngine riskEngine;
 
     public ExamAdminService(ExamRepository examRepository,
                             ExamQuestionRepository questionRepository,
@@ -43,22 +41,19 @@ public class ExamAdminService {
                             AdminRepository adminRepository,
                             AuditLogService auditLogService,
                             jakarta.persistence.EntityManager entityManager,
-                            AiProxyService aiProxyService,
                             StudentQuestionAssignmentRepository sqaRepository,
                             ExamAttemptRepository examAttemptRepository,
                             ProfessorRepository professorRepository,
                             StudentRepository studentRepository,
                             ExamAnswerRepository answerRepository,
                             ProctoringEventRepository proctoringEventRepository,
-                            ProctoringSessionRepository proctoringSessionRepository,
-                            RiskEngine riskEngine) {
+                            ProctoringSessionRepository proctoringSessionRepository) {
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.assignmentRepository = assignmentRepository;
         this.adminRepository = adminRepository;
         this.auditLogService = auditLogService;
         this.entityManager = entityManager;
-        this.aiProxyService = aiProxyService;
         this.sqaRepository = sqaRepository;
         this.examAttemptRepository = examAttemptRepository;
         this.professorRepository = professorRepository;
@@ -66,18 +61,52 @@ public class ExamAdminService {
         this.answerRepository = answerRepository;
         this.proctoringEventRepository = proctoringEventRepository;
         this.proctoringSessionRepository = proctoringSessionRepository;
-        this.riskEngine = riskEngine;
+    }
+
+    private String getActiveJwtRole(String email) {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getAuthorities() != null && (email == null || auth.getName().equalsIgnoreCase(email.trim()))) {
+            for (var a : auth.getAuthorities()) {
+                String r = a.getAuthority().toUpperCase();
+                if (r.startsWith("ROLE_")) {
+                    return r.substring(5);
+                }
+            }
+        }
+        return null;
     }
 
     public boolean isProfessorUser(String email) {
         if (email == null || email.isBlank()) return false;
+        String activeRole = getActiveJwtRole(email);
+        if (activeRole != null) {
+            if ("ADMIN".equalsIgnoreCase(activeRole) || "SUPER_ADMIN".equalsIgnoreCase(activeRole) || "COURSE_COORDINATOR".equalsIgnoreCase(activeRole)) {
+                return false;
+            }
+            if ("PROFESSOR".equalsIgnoreCase(activeRole) || "FACULTY".equalsIgnoreCase(activeRole) || "EXAMINER".equalsIgnoreCase(activeRole)) {
+                return true;
+            }
+        }
         String e = email.trim().toLowerCase();
+        Admin admin = adminRepository.findByEmail(e).orElse(null);
+        if (admin != null && ("ADMIN".equalsIgnoreCase(admin.getRole()) || "COURSE_COORDINATOR".equalsIgnoreCase(admin.getRole()))) {
+            return false;
+        }
         if (professorRepository.findByEmailIgnoreCase(e).isPresent()) {
             return true;
         }
-        return adminRepository.findByEmail(e)
-                .map(a -> "PROFESSOR".equalsIgnoreCase(a.getRole()))
-                .orElse(false);
+        return admin != null && ("PROFESSOR".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "EXAMINER".equalsIgnoreCase(admin.getRole()));
+    }
+
+    public boolean isExamCreator(Exam exam, String staffEmail) {
+        if (exam == null || staffEmail == null || staffEmail.isBlank()) return false;
+        String e = staffEmail.trim().toLowerCase();
+        if (exam.getCreatedByEmail() != null && exam.getCreatedByEmail().equalsIgnoreCase(e)) {
+            return true;
+        }
+        Admin admin = adminRepository.findByEmail(e).orElse(null);
+        return admin != null && exam.getCreatedBy() != null && exam.getCreatedBy().equals(admin.getId());
     }
 
     @Transactional
@@ -85,8 +114,28 @@ public class ExamAdminService {
         if (!req.endAt().isAfter(req.startAt())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "endAt must be after startAt.");
         }
-        Admin admin = adminRepository.findByEmail(adminEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Admin not found."));
+        String emailLower = adminEmail != null ? adminEmail.trim().toLowerCase() : "";
+        Admin admin = adminRepository.findByEmail(emailLower).orElse(null);
+        Professor prof = professorRepository.findByEmailIgnoreCase(emailLower).orElse(null);
+
+        if (admin == null && prof != null) {
+            // Auto-sync professor into admins table so FK created_by is always valid
+            admin = adminRepository.save(Admin.builder()
+                    .email(prof.getEmail().trim().toLowerCase())
+                    .fullName(prof.getFullName())
+                    .department(prof.getDepartment())
+                    .role("PROFESSOR")
+                    .displayPassword(prof.getDisplayPassword())
+                    .passwordHash(prof.getPasswordHash() != null ? prof.getPasswordHash() : "")
+                    .mustResetPassword(Boolean.TRUE.equals(prof.getMustResetPassword()))
+                    .build());
+        }
+        if (admin == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Staff account not found for exam creation.");
+        }
+
+        String activeRole = getActiveJwtRole(emailLower);
+        String creatorRole = activeRole != null ? activeRole : (admin.getRole() != null ? admin.getRole().toUpperCase() : "ADMIN");
 
         Long profId = req.assignedProfessorId();
         String profEmail = req.assignedProfessorEmail();
@@ -123,11 +172,19 @@ public class ExamAdminService {
                     if (profName == null || profName.isBlank()) profName = a.getFullName();
                 }
             }
+        } else if ("PROFESSOR".equalsIgnoreCase(creatorRole) || "FACULTY".equalsIgnoreCase(creatorRole)) {
+            // If a Professor creates their own exam without explicitly specifying assignedProfessor, set themselves
+            if (profEmail == null || profEmail.isBlank()) {
+                profId = prof != null ? prof.getId() : admin.getId();
+                profEmail = admin.getEmail();
+                profName = admin.getFullName();
+            }
         }
 
-        boolean isClassMode = Boolean.TRUE.equals(req.isClass()) || "COURSE_COORDINATOR".equalsIgnoreCase(admin.getRole());
-
-        Integer effectiveMaxAttempts = isClassMode ? null : req.maxAttempts();
+        // Only treat as Class mode when explicitly requested (do NOT force Coordinator exams into Class mode)
+        boolean isClassMode = Boolean.TRUE.equals(req.isClass());
+        Integer effectiveMaxAttempts = req.maxAttempts();
+        boolean requirePasskey = Boolean.TRUE.equals(req.requirePasskey());
 
         Exam exam = Exam.builder()
                 .name(req.name())
@@ -149,6 +206,9 @@ public class ExamAdminService {
                 .proctoringConfig(buildProctoringConfigWithAudio(req.audioInputLevel(), req.maxWarnings() != null ? req.maxWarnings() : (isClassMode ? 10 : 3), null))
                 .status("DRAFT")
                 .createdBy(admin.getId())
+                .createdByEmail(admin.getEmail().trim().toLowerCase())
+                .createdByRole(creatorRole)
+                .requirePasskey(requirePasskey)
                 .assignedProfessorId(profId)
                 .assignedProfessorEmail(profEmail != null ? profEmail.trim() : null)
                 .assignedProfessorName(profName != null ? profName.trim() : null)
@@ -156,7 +216,7 @@ public class ExamAdminService {
                 .isClass(isClassMode)
                 .build();
         Exam saved = examRepository.save(exam);
-        auditLogService.logAdmin(adminEmail, "EXAM_CREATED", "Created exam '" + saved.getName() + "' (ID: " + saved.getId() + ")");
+        auditLogService.logAdmin(adminEmail, "EXAM_CREATED", "Created exam '" + saved.getName() + "' (ID: " + saved.getId() + ", role: " + creatorRole + ")");
         return saved;
     }
 
@@ -205,10 +265,16 @@ public class ExamAdminService {
         if (req.randomizeOptions() != null) {
             exam.setRandomizeOptions(req.randomizeOptions());
         }
-        if (Boolean.TRUE.equals(exam.getIsClass()) || Boolean.TRUE.equals(req.isClass())) {
+        if (Boolean.TRUE.equals(req.unlimitedAttempts())) {
             exam.setMaxAttempts(null);
         } else if (req.maxAttempts() != null) {
-            exam.setMaxAttempts(req.maxAttempts());
+            exam.setMaxAttempts(Math.max(1, req.maxAttempts()));
+        }
+        if (req.requirePasskey() != null) {
+            exam.setRequirePasskey(req.requirePasskey());
+            if (Boolean.TRUE.equals(req.requirePasskey())) {
+                ensurePasskeysForExam(examId);
+            }
         }
         if (req.webcamRequired() != null) {
             exam.setWebcamRequired(req.webcamRequired());
@@ -330,14 +396,13 @@ public class ExamAdminService {
         Admin admin = adminRepository.findByEmail(email).orElse(null);
         Professor prof = professorRepository.findByEmailIgnoreCase(email).orElse(null);
 
-        boolean isProfessorRole = (admin != null && ("EXAMINER".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "PROFESSOR".equalsIgnoreCase(admin.getRole())))
-                || (prof != null);
+        boolean isProfessorRole = isProfessorUser(email);
 
         if (isProfessorRole) {
             Long adminId = admin != null ? admin.getId() : null;
             Long profEntityId = prof != null ? prof.getId() : null;
 
-            boolean isCreator = adminId != null && exam.getCreatedBy() != null && exam.getCreatedBy().equals(adminId);
+            boolean isCreator = isExamCreator(exam, email);
             boolean isAssignedByEmail = exam.getAssignedProfessorEmail() != null && exam.getAssignedProfessorEmail().equalsIgnoreCase(email);
             boolean isAssignedById = exam.getAssignedProfessorId() != null &&
                     ((adminId != null && exam.getAssignedProfessorId().equals(adminId)) || (profEntityId != null && exam.getAssignedProfessorId().equals(profEntityId)));
@@ -403,7 +468,7 @@ public class ExamAdminService {
         Long adminId = admin != null ? admin.getId() : null;
 
         // If the professor is the exclusive creator or explicitly designated exclusive professor on this exam, they own all students assigned
-        boolean isExclusiveOwner = (adminId != null && exam.getCreatedBy() != null && exam.getCreatedBy().equals(adminId))
+        boolean isExclusiveOwner = isExamCreator(exam, caller)
                 || (exam.getAssignedProfessorEmail() != null && exam.getAssignedProfessorEmail().equalsIgnoreCase(caller))
                 || (exam.getAssignedProfessorId() != null && ((adminId != null && exam.getAssignedProfessorId().equals(adminId)) || (profId != null && exam.getAssignedProfessorId().equals(profId))));
 
@@ -525,8 +590,13 @@ public class ExamAdminService {
     public void checkClassSettingModificationAllowed(Exam exam, String staffEmail) {
         if (exam == null || staffEmail == null || staffEmail.isBlank()) return;
         if (isProfessorUser(staffEmail)) {
+            // Professors have FULL settings/publish/delete control over exams THEY created!
+            if (isExamCreator(exam, staffEmail)) {
+                return;
+            }
+            // Only lock settings when a professor is assigned to a Coordinator/Admin-owned class
             throw new ApiException(HttpStatus.FORBIDDEN,
-                    "Access denied: Exam configuration, settings, question limits, and schedule timing are completely locked for professors. Modifications can only be performed by the Course Coordinator or Administrator.");
+                    "Access denied: Settings for this assigned class are locked by the Course Coordinator. You can fully edit settings on exams that you create.");
         }
     }
 
@@ -569,8 +639,7 @@ public class ExamAdminService {
             Admin admin = adminRepository.findByEmail(email).orElse(null);
             Professor prof = professorRepository.findByEmailIgnoreCase(email).orElse(null);
 
-            boolean isProfessorRole = (admin != null && ("EXAMINER".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "PROFESSOR".equalsIgnoreCase(admin.getRole())))
-                    || (prof != null);
+            boolean isProfessorRole = isProfessorUser(email);
 
             if (isProfessorRole) {
                 Long profEntityId = prof != null ? prof.getId() : null;
@@ -578,7 +647,8 @@ public class ExamAdminService {
                 String profDept = prof != null ? prof.getDepartment() : (admin != null ? admin.getDepartment() : null);
 
                 return examRepository.findAll().stream()
-                        .filter(e -> (adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId))
+                        .filter(e -> (e.getCreatedByEmail() != null && e.getCreatedByEmail().equalsIgnoreCase(email))
+                                || (adminId != null && e.getCreatedBy() != null && e.getCreatedBy().equals(adminId))
                                 || (e.getAssignedProfessorEmail() != null && e.getAssignedProfessorEmail().equalsIgnoreCase(email))
                                 || (e.getAssignedProfessorId() != null && ((adminId != null && e.getAssignedProfessorId().equals(adminId)) || (profEntityId != null && e.getAssignedProfessorId().equals(profEntityId))))
                                 || (isExamAssignedToProfessor(e, profDept)))
@@ -728,6 +798,8 @@ public class ExamAdminService {
             }
         }
 
+        String cleanedTemplate = (req.codeTemplate() != null && !req.codeTemplate().isBlank()) ? req.codeTemplate() : null;
+
         ExamQuestion q = ExamQuestion.builder()
                 .exam(exam)
                 .questionType(qType)
@@ -738,9 +810,9 @@ public class ExamAdminService {
                 .optionC(req.optionC())
                 .optionD(req.optionD())
                 .correctAnswer(req.correctAnswer())
-                .codeTemplate(req.codeTemplate())
+                .codeTemplate(cleanedTemplate)
                 .allowedLanguages(req.allowedLanguages() != null ? req.allowedLanguages() : "c,python,java")
-                .constraints(req.constraints())
+                .constraints(null)
                 .marks(req.marks())
                 .displayOrder(order)
                 .createdBy(creatorId)
@@ -800,115 +872,6 @@ public class ExamAdminService {
     }
 
     @Transactional
-    public List<ExamQuestion> generateAndAddAiQuestions(Long examId, AiGenerateQuestionsRequest req, String adminEmail) {
-        Exam exam = getById(examId);
-        verifyExamAccess(exam, adminEmail);
-
-        int countToGenerate = req.numQuestions() != null ? req.numQuestions() : 5;
-        String qType = req.questionType() != null && !req.questionType().isBlank() ? req.questionType().trim() : "MIXED";
-        String difficulty = req.difficulty() != null && !req.difficulty().isBlank() ? req.difficulty().trim() : "Medium";
-
-        List<Map<String, Object>> aiQuestions = aiProxyService.generateExamQuestions(
-                req.topics(),
-                countToGenerate,
-                qType,
-                difficulty
-        );
-
-        if (aiQuestions == null || aiQuestions.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "No questions were generated by the AI service.");
-        }
-
-        long currentCount = questionRepository.countByExamId(examId);
-        int totalNeeded = (int) currentCount + aiQuestions.size();
-        boolean isClassMode = Boolean.TRUE.equals(exam.getIsClass());
-        boolean isProf = isProfessorUser(adminEmail);
-        if ((!isClassMode || !isProf) && totalNeeded > exam.getNumQuestions()) {
-            exam.setNumQuestions(totalNeeded);
-            examRepository.save(exam);
-        }
-
-        List<ExamQuestion> addedQuestions = new ArrayList<>();
-
-        for (Map<String, Object> qMap : aiQuestions) {
-            String itemType = qMap.get("questionType") != null ? qMap.get("questionType").toString().toUpperCase() : "MCQ";
-            String questionText = qMap.get("questionText") != null ? qMap.get("questionText").toString() : "";
-            BigDecimal marks = BigDecimal.valueOf(1);
-            if (qMap.get("marks") instanceof Number num) {
-                marks = BigDecimal.valueOf(num.doubleValue());
-            }
-
-            if ("CODING".equals(itemType)) {
-                String title = qMap.get("problemTitle") != null ? qMap.get("problemTitle").toString() : "Coding Problem";
-                String constraints = qMap.get("constraints") != null ? qMap.get("constraints").toString() : "1 <= N <= 10^5\nTime Limit: 2.0s";
-                String allowedLanguages = qMap.get("allowedLanguages") != null ? qMap.get("allowedLanguages").toString() : "c,python,java";
-                String codeTemplate = qMap.get("codeTemplate") != null ? qMap.get("codeTemplate").toString() : "import sys\n\ndef solve():\n    pass\n\nif __name__ == '__main__':\n    solve()";
-
-                List<TestCaseRequest> testCaseRequests = new ArrayList<>();
-                if (qMap.get("testCases") instanceof List<?> tcList) {
-                    int tcIdx = 0;
-                    for (Object tcObj : tcList) {
-                        if (tcObj instanceof Map<?, ?> tcMap) {
-                            String in = tcMap.get("input") != null ? tcMap.get("input").toString() : "";
-                            String out = tcMap.get("expectedOutput") != null ? tcMap.get("expectedOutput").toString() : "";
-                            Boolean isHidden = Boolean.TRUE.equals(tcMap.get("isHidden"));
-                            String exp = tcMap.get("explanation") != null ? tcMap.get("explanation").toString() : "";
-                            testCaseRequests.add(new TestCaseRequest(null, in, out, isHidden, exp, tcIdx++));
-                        }
-                    }
-                }
-                if (testCaseRequests.isEmpty()) {
-                    testCaseRequests.add(new TestCaseRequest(null, "1", "1", false, "Sample Case", 0));
-                    testCaseRequests.add(new TestCaseRequest(null, "2", "2", true, "Hidden Case", 1));
-                }
-
-                QuestionRequest qReq = new QuestionRequest(
-                        "CODING",
-                        questionText,
-                        null, null, null, null,
-                        null,
-                        marks.compareTo(BigDecimal.ONE) == 0 ? BigDecimal.valueOf(10) : marks,
-                        title,
-                        constraints,
-                        codeTemplate,
-                        allowedLanguages,
-                        testCaseRequests
-                );
-                addedQuestions.add(addQuestion(examId, qReq, adminEmail));
-            } else {
-                String optA = qMap.get("optionA") != null ? qMap.get("optionA").toString() : "Option A";
-                String optB = qMap.get("optionB") != null ? qMap.get("optionB").toString() : "Option B";
-                String optC = qMap.get("optionC") != null ? qMap.get("optionC").toString() : "Option C";
-                String optD = qMap.get("optionD") != null ? qMap.get("optionD").toString() : "Option D";
-                Short correctAns = 0;
-                if (qMap.get("correctAnswer") instanceof Number num) {
-                    correctAns = num.shortValue();
-                }
-
-                QuestionRequest qReq = new QuestionRequest(
-                        "MCQ",
-                        questionText,
-                        optA, optB, optC, optD,
-                        correctAns,
-                        marks,
-                        null, null, null, null,
-                        List.of()
-                );
-                addedQuestions.add(addQuestion(examId, qReq, adminEmail));
-            }
-        }
-
-        auditLogService.logAdmin(
-                adminEmail != null ? adminEmail : "admin",
-                "AI_QUESTIONS_GENERATED",
-                "Generated and attached " + addedQuestions.size() + " AI questions to exam '" + exam.getName() + "' (ID: " + examId + ")"
-        );
-
-        return addedQuestions;
-    }
-
-
-    @Transactional
     public Exam updateNumQuestions(Long examId, int numQuestions, String adminEmail) {
         if (numQuestions <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "numQuestions must be greater than 0.");
@@ -940,9 +903,8 @@ public class ExamAdminService {
         Admin admin = adminRepository.findByEmail(email).orElse(null);
         Professor prof = professorRepository.findByEmailIgnoreCase(email).orElse(null);
 
-        boolean isProf = (admin != null && ("EXAMINER".equalsIgnoreCase(admin.getRole()) || "FACULTY".equalsIgnoreCase(admin.getRole()) || "PROFESSOR".equalsIgnoreCase(admin.getRole())))
-                || (prof != null);
-        boolean isCoordinator = admin != null && "COURSE_COORDINATOR".equalsIgnoreCase(admin.getRole());
+        boolean isProf = isProfessorUser(email);
+        boolean isCoordinator = !isProf && admin != null && "COURSE_COORDINATOR".equalsIgnoreCase(admin.getRole());
 
         if (isProf) {
             Long profEntityId = prof != null ? prof.getId() : null;
@@ -1023,12 +985,14 @@ public class ExamAdminService {
             }
         }
 
+        boolean passkeyEnabled = Boolean.TRUE.equals(exam.getRequirePasskey());
+
         for (String rawEmail : req.emails()) {
             String email = rawEmail.trim().toLowerCase();
             if (email.isBlank()) continue;
             java.util.Optional<ExamAssignment> existing = assignmentRepository.findByExamIdAndStudentEmailIgnoreCase(examId, email);
             if (existing.isEmpty()) {
-                String pwd = generateRandomPassword(8);
+                String pwd = passkeyEnabled ? generateRandomPassword(8) : null;
                 ExamAssignment assignment = ExamAssignment.builder()
                         .exam(exam)
                         .studentEmail(email)
@@ -1039,11 +1003,13 @@ public class ExamAdminService {
                         .build();
                 assignmentRepository.save(assignment);
                 assigned++;
-                credentials.add(Map.of("email", email, "password", pwd));
+                if (passkeyEnabled && pwd != null) {
+                    credentials.add(Map.of("email", email, "password", pwd));
+                }
             } else {
                 ExamAssignment current = existing.get();
                 String pwd = current.getAccessPassword();
-                if (pwd == null || pwd.isBlank()) {
+                if (passkeyEnabled && (pwd == null || pwd.isBlank())) {
                     pwd = generateRandomPassword(8);
                     current.setAccessPassword(pwd);
                 }
@@ -1053,12 +1019,39 @@ public class ExamAdminService {
                     current.setAssignedByProfessorEmail(assignerEmail);
                 }
                 assignmentRepository.save(current);
-                credentials.add(Map.of("email", email, "password", pwd));
+                if (passkeyEnabled && pwd != null) {
+                    credentials.add(Map.of("email", email, "password", pwd));
+                }
                 skipped++;
             }
         }
         auditLogService.logAdmin(adminEmail != null ? adminEmail : "admin", "STUDENTS_ASSIGNED", "Assigned " + assigned + " new student(s) to exam ID " + examId);
-        return Map.of("assigned", assigned, "skipped", skipped, "credentials", credentials);
+        return Map.of("assigned", assigned, "skipped", skipped, "credentials", credentials, "requirePasskey", passkeyEnabled);
+    }
+
+    @Transactional
+    public Exam setRequirePasskey(Long examId, boolean requirePasskey, String adminEmail) {
+        Exam exam = getById(examId);
+        verifyExamAccess(exam, adminEmail);
+        exam.setRequirePasskey(requirePasskey);
+        exam.setUpdatedAt(Instant.now());
+        Exam saved = examRepository.save(exam);
+        if (requirePasskey) {
+            ensurePasskeysForExam(examId);
+        }
+        auditLogService.logAdmin(adminEmail != null ? adminEmail : "admin", "EXAM_PASSKEY_UPDATED",
+                "Updated requirePasskey to " + requirePasskey + " for exam ID " + examId);
+        return saved;
+    }
+
+    private void ensurePasskeysForExam(Long examId) {
+        List<ExamAssignment> list = assignmentRepository.findByExamIdOrderByCreatedAtDesc(examId);
+        for (ExamAssignment a : list) {
+            if (a.getAccessPassword() == null || a.getAccessPassword().isBlank()) {
+                a.setAccessPassword(generateRandomPassword(8));
+                assignmentRepository.save(a);
+            }
+        }
     }
 
     @Transactional
@@ -1126,15 +1119,19 @@ public class ExamAdminService {
         Exam exam = getById(examId);
         verifyExamAccess(exam, staffEmail);
         List<ExamAssignment> list = assignmentRepository.findByExamIdOrderByCreatedAtDesc(examId);
-        for (ExamAssignment a : list) {
-            if (a.getAccessPassword() == null || a.getAccessPassword().isBlank()) {
-                a.setAccessPassword(generateRandomPassword(8));
-                assignmentRepository.save(a);
+        if (Boolean.TRUE.equals(exam.getRequirePasskey())) {
+            for (ExamAssignment a : list) {
+                if (a.getAccessPassword() == null || a.getAccessPassword().isBlank()) {
+                    a.setAccessPassword(generateRandomPassword(8));
+                    assignmentRepository.save(a);
+                }
             }
         }
 
-        // If caller is a Professor, they should only see the students THEY assigned
-        if (staffEmail != null && !staffEmail.isBlank() && isProfessorUser(staffEmail)) {
+        // If caller is a Professor on a shared class, they only see the students THEY assigned.
+        // If the professor is the exclusive creator/owner of their own exam, they see all assigned students.
+        boolean isSharedClass = Boolean.TRUE.equals(exam.getAssignedToAllProfessors()) || "ALL_PROFESSORS".equalsIgnoreCase(exam.getAssignedProfessorEmail());
+        if (staffEmail != null && !staffEmail.isBlank() && isProfessorUser(staffEmail) && (isSharedClass || !isExamCreator(exam, staffEmail))) {
             String caller = staffEmail.trim().toLowerCase();
             Professor callerProf = professorRepository.findByEmailIgnoreCase(caller).orElse(null);
             Admin callerAdmin = adminRepository.findByEmail(caller).orElse(null);
@@ -1244,11 +1241,11 @@ public class ExamAdminService {
         q.setOptionC(req.optionC());
         q.setOptionD(req.optionD());
         q.setCorrectAnswer(req.correctAnswer());
-        q.setCodeTemplate(req.codeTemplate());
+        q.setCodeTemplate((req.codeTemplate() != null && !req.codeTemplate().isBlank()) ? req.codeTemplate() : null);
         if (req.allowedLanguages() != null) {
             q.setAllowedLanguages(req.allowedLanguages());
         }
-        q.setConstraints(req.constraints());
+        q.setConstraints(null);
         if (req.marks() != null) {
             q.setMarks(req.marks());
         }
@@ -1412,7 +1409,7 @@ public class ExamAdminService {
 
         for (ExamAssignment enrollment : enrolled) {
             String pwd = enrollment.getAccessPassword();
-            if (pwd == null || pwd.isBlank()) {
+            if (Boolean.TRUE.equals(exam.getRequirePasskey()) && (pwd == null || pwd.isBlank())) {
                 pwd = generateRandomPassword(8);
                 enrollment.setAccessPassword(pwd);
                 assignmentRepository.save(enrollment);
@@ -1844,7 +1841,6 @@ public class ExamAdminService {
                 int warningStrikes = 0;
                 boolean isTerminated = false;
                 BigDecimal score = null;
-                BigDecimal riskScore = null;
                 Boolean flaggedForReview = false;
 
                 if (!studentAttempts.isEmpty()) {
@@ -1854,12 +1850,8 @@ public class ExamAdminService {
                     score = bestAttempt.getScore();
                     flaggedForReview = Boolean.TRUE.equals(bestAttempt.getFlaggedForReview());
                     warningStrikes = (int) proctoringEventRepository.countByAttemptIdAndEventType(bestAttempt.getId(), "WARNING_STRIKE");
-                    int maxAllowed = Boolean.TRUE.equals(ex.getIsClass()) ? 10 : 3;
+                    int maxAllowed = ex.getMaxWarnings();
                     isTerminated = "TERMINATED".equalsIgnoreCase(attemptStatus) || warningStrikes >= maxAllowed;
-
-                    List<ProctoringEvent> evs = proctoringEventRepository.findByAttemptIdOrderByOccurredAtAsc(bestAttempt.getId());
-                    Map<String, Integer> weights = riskEngine.resolveWeights(ex);
-                    riskScore = riskEngine.computeDecayedRiskScore(evs, weights, Instant.now());
 
                     List<ExamAnswer> answers = answerRepository.findByAttemptId(bestAttempt.getId());
                     for (ExamAnswer ans : answers) {
@@ -1869,7 +1861,7 @@ public class ExamAdminService {
                             if (isCoding) {
                                 boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                         && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
-                                isDone = Boolean.TRUE.equals(ans.getIsCorrect()) || trulyPassed;
+                                isDone = Boolean.TRUE.equals(ans.getIsFinalized()) || Boolean.TRUE.equals(ans.getIsCorrect()) || trulyPassed;
                             } else {
                                 isDone = ans.getSelectedOption() != null;
                             }
@@ -1902,7 +1894,6 @@ public class ExamAdminService {
                         warningStrikes,
                         isTerminated,
                         score,
-                        riskScore,
                         flaggedForReview
                 );
 
@@ -2000,7 +1991,6 @@ public class ExamAdminService {
             int warningStrikes = 0;
             boolean isTerminated = false;
             BigDecimal score = null;
-            BigDecimal riskScore = null;
             Boolean flaggedForReview = false;
 
             if (!studentAttempts.isEmpty()) {
@@ -2010,12 +2000,8 @@ public class ExamAdminService {
                 score = bestAttempt.getScore();
                 flaggedForReview = Boolean.TRUE.equals(bestAttempt.getFlaggedForReview());
                 warningStrikes = (int) proctoringEventRepository.countByAttemptIdAndEventType(bestAttempt.getId(), "WARNING_STRIKE");
-                int maxAllowed = Boolean.TRUE.equals(exam.getIsClass()) ? 10 : 3;
+                int maxAllowed = exam.getMaxWarnings();
                 isTerminated = "TERMINATED".equalsIgnoreCase(attemptStatus) || warningStrikes >= maxAllowed;
-
-                List<ProctoringEvent> evs = proctoringEventRepository.findByAttemptIdOrderByOccurredAtAsc(bestAttempt.getId());
-                Map<String, Integer> weights = riskEngine.resolveWeights(exam);
-                riskScore = riskEngine.computeDecayedRiskScore(evs, weights, Instant.now());
 
                 List<ExamAnswer> answers = answerRepository.findByAttemptId(bestAttempt.getId());
                 for (ExamAnswer ans : answers) {
@@ -2025,7 +2011,7 @@ public class ExamAdminService {
                         if (isCoding) {
                             boolean trulyPassed = ans.getTotalTestCases() != null && ans.getTotalTestCases() > 0
                                     && ans.getTestCasesPassed() != null && ans.getTestCasesPassed().equals(ans.getTotalTestCases());
-                            isDone = Boolean.TRUE.equals(ans.getIsCorrect()) || trulyPassed;
+                            isDone = Boolean.TRUE.equals(ans.getIsFinalized()) || Boolean.TRUE.equals(ans.getIsCorrect()) || trulyPassed;
                         } else {
                             isDone = ans.getSelectedOption() != null;
                         }
@@ -2052,7 +2038,6 @@ public class ExamAdminService {
                     score,
                     warningStrikes,
                     isTerminated,
-                    riskScore,
                     flaggedForReview
             ));
         }
@@ -2096,40 +2081,82 @@ public class ExamAdminService {
 
         ExamAttempt latestAttempt = attempts.get(0);
 
-        // Reinstate attempt: status to INCOMPLETE allows seamless resumption
-        latestAttempt.setStatus("INCOMPLETE");
-        latestAttempt.setEndTime(null);
-        latestAttempt.setFlaggedForReview(false);
-        latestAttempt.setStartTime(Instant.now());
-        latestAttempt.setScore(null);
-        examAttemptRepository.save(latestAttempt);
+        // Preserve ALL attended answers across all of this student's attempts on this exam
+        // so NO attended question (MCQ or Coding) ever disappears after re-granting access!
+        List<ExamAnswer> latestAnswers = answerRepository.findByAttemptId(latestAttempt.getId());
+        Map<Long, ExamAnswer> latestByQid = new HashMap<>();
+        if (latestAnswers != null) {
+            for (ExamAnswer ea : latestAnswers) {
+                if (ea.getQuestion() != null) {
+                    latestByQid.put(ea.getQuestion().getId(), ea);
+                }
+            }
+        }
 
-        // Only questions that truly passed all test cases are preserved as completed.
-        // Incomplete, failed, or draft questions are unlocked for the student to continue solving.
-        List<ExamAnswer> existingAnswers = answerRepository.findByAttemptId(latestAttempt.getId());
-        if (existingAnswers != null) {
-            for (ExamAnswer ea : existingAnswers) {
-                if (ea.getQuestion() != null && "CODING".equalsIgnoreCase(ea.getQuestion().getQuestionType())) {
-                    boolean trulyPassed = (ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
-                            && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases()))
-                            || Boolean.TRUE.equals(ea.getIsCorrect());
+        // Merge any attended answers from earlier attempts that might be missing from latestAttempt
+        List<Long> orderIds = new ArrayList<>();
+        if (latestAttempt.getQuestionOrder() != null && !latestAttempt.getQuestionOrder().isBlank()) {
+            try {
+                List<Integer> raw = MAPPER.readValue(latestAttempt.getQuestionOrder(), new TypeReference<List<Integer>>() {});
+                for (Integer n : raw) orderIds.add(n.longValue());
+            } catch (Exception ignored) {}
+        }
 
-                    if (trulyPassed) {
-                        ea.setIsFinalized(true);
-                        ea.setIsCorrect(true);
-                        answerRepository.save(ea);
-                    } else {
-                        ea.setIsFinalized(false);
-                        ea.setIsCorrect(null);
-                        ea.setMarksAwarded(null);
-                        ea.setTestCasesPassed(null);
-                        ea.setTotalTestCases(null);
-                        ea.setExecutionOutput(null);
-                        answerRepository.save(ea);
+        if (attempts.size() > 1) {
+            List<ExamAttempt> olderChrono = new ArrayList<>(attempts.subList(1, attempts.size()));
+            Collections.reverse(olderChrono);
+            for (ExamAttempt older : olderChrono) {
+                List<ExamAnswer> olderAnswers = answerRepository.findByAttemptId(older.getId());
+                if (olderAnswers == null) continue;
+                for (ExamAnswer oldAns : olderAnswers) {
+                    if (oldAns.getQuestion() == null) continue;
+                    boolean hasContent = oldAns.getSelectedOption() != null
+                            || (oldAns.getCodeSubmission() != null && !oldAns.getCodeSubmission().isBlank());
+                    if (!hasContent) continue;
+                    Long qid = oldAns.getQuestion().getId();
+                    if (!latestByQid.containsKey(qid)) {
+                        ExamAnswer restored = ExamAnswer.builder()
+                                .attempt(latestAttempt)
+                                .question(oldAns.getQuestion())
+                                .selectedOption(oldAns.getSelectedOption())
+                                .isCorrect(oldAns.getIsCorrect())
+                                .marksAwarded(oldAns.getMarksAwarded())
+                                .answeredAt(oldAns.getAnsweredAt())
+                                .codeSubmission(oldAns.getCodeSubmission())
+                                .codeLanguage(oldAns.getCodeLanguage())
+                                .testCasesPassed(oldAns.getTestCasesPassed())
+                                .totalTestCases(oldAns.getTotalTestCases())
+                                .executionOutput(oldAns.getExecutionOutput())
+                                .isFinalized(Boolean.TRUE.equals(oldAns.getIsFinalized()))
+                                .build();
+                        answerRepository.save(restored);
+                        latestByQid.put(qid, restored);
+                    }
+                    if (!orderIds.contains(qid)) {
+                        orderIds.add(qid);
                     }
                 }
             }
         }
+
+        // Ensure every attended question ID in latestAttempt is present in questionOrder
+        for (Long qid : latestByQid.keySet()) {
+            if (!orderIds.contains(qid)) {
+                orderIds.add(qid);
+            }
+        }
+        if (!orderIds.isEmpty()) {
+            try {
+                latestAttempt.setQuestionOrder(MAPPER.writeValueAsString(orderIds));
+            } catch (Exception ignored) {}
+        }
+
+        // Reinstate attempt: status to INCOMPLETE allows seamless resumption without losing any attended answers
+        latestAttempt.setStatus("INCOMPLETE");
+        latestAttempt.setEndTime(null);
+        latestAttempt.setFlaggedForReview(false);
+        latestAttempt.setStartTime(Instant.now());
+        examAttemptRepository.save(latestAttempt);
 
         // Pardon past warning strikes so student starts with a clean slate
         List<ProctoringEvent> strikes = proctoringEventRepository.findByAttemptIdAndEventType(latestAttempt.getId(), "WARNING_STRIKE");

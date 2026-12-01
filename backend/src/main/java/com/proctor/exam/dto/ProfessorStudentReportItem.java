@@ -15,10 +15,9 @@ public record ProfessorStudentReportItem(
         BigDecimal score,
         int warningStrikes,
         boolean isTerminated,
-        BigDecimal riskScore,
         Boolean flaggedForReview
 ) {
     public ProfessorStudentReportItem(Long studentId, String registerNumber, String name, int totalQuestions, int completedQuestions, int incompleteQuestions) {
-        this(studentId, registerNumber, name, totalQuestions, completedQuestions, incompleteQuestions, null, null, null, null, 0, false, null, false);
+        this(studentId, registerNumber, name, totalQuestions, completedQuestions, incompleteQuestions, null, null, null, null, 0, false, false);
     }
 }

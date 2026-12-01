@@ -9,7 +9,6 @@ import com.proctor.exam.service.AiProxyService;
 import com.proctor.exam.service.FaceTemporalAggregator;
 import com.proctor.exam.service.ProctoringEventService;
 import com.proctor.exam.service.ProctoringSessionService;
-import com.proctor.exam.service.RiskEngine;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -26,20 +25,17 @@ public class StudentProctoringController {
     private final ExamAttemptRepository attemptRepository;
     private final AiProxyService aiProxyService;
     private final FaceTemporalAggregator faceTemporalAggregator;
-    private final RiskEngine riskEngine;
 
     public StudentProctoringController(ProctoringSessionService sessionService,
                                        ProctoringEventService eventService,
                                        ExamAttemptRepository attemptRepository,
                                        AiProxyService aiProxyService,
-                                       FaceTemporalAggregator faceTemporalAggregator,
-                                       RiskEngine riskEngine) {
+                                       FaceTemporalAggregator faceTemporalAggregator) {
         this.sessionService = sessionService;
         this.eventService = eventService;
         this.attemptRepository = attemptRepository;
         this.aiProxyService = aiProxyService;
         this.faceTemporalAggregator = faceTemporalAggregator;
-        this.riskEngine = riskEngine;
     }
 
     private void verifyAttemptOwnership(Long attemptId, String studentEmail) {
@@ -84,6 +80,6 @@ public class StudentProctoringController {
     @GetMapping("/warnings/latest")
     public WarningResponse getLatestWarning(@PathVariable Long attemptId, Authentication auth) {
         verifyAttemptOwnership(attemptId, auth.getName());
-        return riskEngine.getLatestWarning(attemptId);
+        return eventService.getLatestWarning(attemptId);
     }
 }

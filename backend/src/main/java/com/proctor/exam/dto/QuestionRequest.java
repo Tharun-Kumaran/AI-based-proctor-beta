@@ -16,7 +16,6 @@ public record QuestionRequest(
         Short correctAnswer,
         @NotNull BigDecimal marks,
         String problemTitle,
-        String constraints,
         String codeTemplate,
         String allowedLanguages,
         List<TestCaseRequest> testCases

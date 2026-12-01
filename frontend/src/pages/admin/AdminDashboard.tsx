@@ -135,22 +135,25 @@ export default function AdminDashboard() {
             targetExams.map(async (exam) => {
               try {
                 const atts = await api.get<AdminAttemptSummary[]>(`/api/admin/exams/${exam.id}/attempts`, "admin");
-                // Collect high-risk or flagged attempts
-                const highRisk = atts.filter(
+                // Collect flagged or high/critical severity attempts
+                const flagged = atts.filter(
                   (a) =>
                     a.flaggedForReview ||
-                    (a.currentRiskScore ?? 0) >= 40 ||
                     (a.highEvents ?? 0) + (a.criticalEvents ?? 0) > 0
                 );
-                flaggedAccumulator.push(...highRisk);
+                flaggedAccumulator.push(...flagged);
               } catch {
                 /* non-critical per exam */
               }
             })
           );
 
-          // Sort by risk score descending
-          flaggedAccumulator.sort((a, b) => (b.currentRiskScore ?? 0) - (a.currentRiskScore ?? 0));
+          // Sort by critical/high event count descending
+          flaggedAccumulator.sort(
+            (a, b) =>
+              ((b.criticalEvents ?? 0) * 10 + (b.highEvents ?? 0)) -
+              ((a.criticalEvents ?? 0) * 10 + (a.highEvents ?? 0))
+          );
           setFlaggedSessions(flaggedAccumulator.slice(0, 10));
         }
 
@@ -757,7 +760,7 @@ export default function AdminDashboard() {
                   <span>🚨</span> Sessions Requiring Proctor Review ({flaggedSessions.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Candidates with elevated risk scores, strike limits, or multi-face/device infractions.
+                  Candidates with flagged sessions, strike limits, or multi-face/device infractions.
                 </p>
               </div>
               <span className="text-xs font-semibold text-rose-700 bg-rose-100 px-3 py-1 rounded-full">
@@ -772,7 +775,6 @@ export default function AdminDashboard() {
                     <tr>
                       <th className="px-5 py-3 font-semibold">Candidate</th>
                       <th className="px-5 py-3 font-semibold">Exam</th>
-                      <th className="px-5 py-3 font-semibold">Risk Rating</th>
                       <th className="px-5 py-3 font-semibold">Flagged Events</th>
                       <th className="px-5 py-3 font-semibold">Status</th>
                       <th className="px-5 py-3 font-semibold text-right">Audit Action</th>
@@ -780,7 +782,6 @@ export default function AdminDashboard() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {flaggedSessions.map((fs) => {
-                      const risk = fs.currentRiskScore ?? 0;
                       return (
                         <tr key={fs.attemptId} className="hover:bg-rose-50/30 transition-colors">
                           <td className="px-5 py-3.5 font-medium text-slate-900">
@@ -791,17 +792,6 @@ export default function AdminDashboard() {
                           </td>
                           <td className="px-5 py-3.5 text-slate-600 text-xs">
                             {examNameMap[fs.examId] ?? `Exam #${fs.examId}`}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span
-                              className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-                                risk >= 70
-                                  ? "bg-rose-100 text-rose-800 border-rose-300"
-                                  : "bg-amber-100 text-amber-800 border-amber-300"
-                              }`}
-                            >
-                              {risk.toFixed(1)} / 100 Risk
-                            </span>
                           </td>
                           <td className="px-5 py-3.5">
                             <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -1126,20 +1116,13 @@ function LiveSessionsPanel({ sessions, exams }: { sessions: AdminAttemptSummary[
               <th className="px-5 py-3 font-semibold">Exam</th>
               <th className="px-5 py-3 font-semibold">Active Time</th>
               <th className="px-5 py-3 font-semibold">Device Streams</th>
-              <th className="px-5 py-3 font-semibold">Risk Meter</th>
+              <th className="px-5 py-3 font-semibold">Integrity</th>
               <th className="px-5 py-3 font-semibold">Incident Flags</th>
               <th className="px-5 py-3 font-semibold text-right">Live View</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {sessions.map((s) => {
-              const risk = s.currentRiskScore ?? 0;
-              const riskClass =
-                risk >= 75
-                  ? "bg-rose-100 text-rose-800 border-rose-300"
-                  : risk >= 40
-                  ? "bg-amber-100 text-amber-800 border-amber-200"
-                  : "bg-emerald-100 text-emerald-800 border-emerald-200";
               const ps = s.proctoringSession;
 
               return (
@@ -1189,12 +1172,13 @@ function LiveSessionsPanel({ sessions, exams }: { sessions: AdminAttemptSummary[
                     )}
                   </td>
                   <td className="px-5 py-3.5">
-                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${riskClass}`}>
-                      {risk.toFixed(1)}
-                    </span>
-                    {s.flaggedForReview && (
-                      <span className="ml-1.5 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">
+                    {s.flaggedForReview ? (
+                      <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase">
                         FLAGGED
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        Clear
                       </span>
                     )}
                   </td>

@@ -17,7 +17,6 @@ export interface ProfessorStudentReportItem {
   score?: number | null;
   warningStrikes?: number;
   isTerminated?: boolean;
-  riskScore?: number | null;
   flaggedForReview?: boolean;
 }
 
@@ -122,7 +121,6 @@ export default function ProfessorStudentReportTab({ exam }: Props) {
       Completed: s.completedQuestions,
       Incomplete: s.incompleteQuestions,
       "Marks Awarded": s.score !== null && s.score !== undefined ? s.score : "—",
-      "Risk Score": s.riskScore !== null && s.riskScore !== undefined ? s.riskScore.toFixed(1) : "—",
       "Warning Strikes": s.warningStrikes ?? 0,
       "Integrity Status": s.flaggedForReview ? "FLAGGED" : "Clear",
     }));
@@ -545,9 +543,9 @@ export default function ProfessorStudentReportTab({ exam }: Props) {
                   Marks
                 </th>
 
-                {/* 7. Integrity & Risk */}
+                {/* 7. Integrity Status */}
                 <th className="py-3.5 px-4 border-r border-slate-700 text-center text-purple-300">
-                  Integrity &amp; Risk
+                  Integrity Status
                 </th>
 
                 {/* 8. Status */}
@@ -603,22 +601,9 @@ export default function ProfessorStudentReportTab({ exam }: Props) {
                       {s.score !== null && s.score !== undefined ? `${s.score} pts` : "—"}
                     </td>
 
-                    {/* 7. Integrity & Risk */}
+                    {/* 7. Integrity Status */}
                     <td className="py-3 px-4 text-center border-r border-slate-200 whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                        {s.riskScore !== null && s.riskScore !== undefined ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
-                              s.riskScore >= 75
-                                ? "bg-rose-100 text-rose-800 border-rose-200"
-                                : s.riskScore >= 40
-                                ? "bg-amber-100 text-amber-800 border-amber-200"
-                                : "bg-emerald-100 text-emerald-800 border-emerald-200"
-                            }`}
-                          >
-                            Risk: {s.riskScore.toFixed(1)}
-                          </span>
-                        ) : null}
                         {s.flaggedForReview ? (
                           <span className="bg-rose-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
                             FLAGGED

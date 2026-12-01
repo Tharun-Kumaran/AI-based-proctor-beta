@@ -110,6 +110,10 @@ export default function Exams() {
                 <p>
                   {exam.numQuestions} questions &middot;{" "}
                   {exam.isClass ? "♾️ Untimed Class" : exam.durationMinutes ? `${exam.durationMinutes} min` : "♾️ Untimed"}
+                  {" "}&middot;{" "}
+                  {exam.maxAttempts != null
+                    ? `Attempts: ${exam.attemptsUsed ?? 0}/${exam.maxAttempts}`
+                    : "♾️ Unlimited Attempts"}
                 </p>
                 {exam.assignedProfessorName && !exam.assignedProfessorName.toLowerCase().startsWith("all department faculty") && (
                   <p className="text-xs text-indigo-700 font-semibold flex items-center gap-1">
@@ -135,7 +139,7 @@ export default function Exams() {
                     }`}
                   >
                     {exam.studentAttemptStatus === "INCOMPLETE"
-                      ? "Resume Class"
+                      ? `Resume ${exam.isClass ? "Class" : "Exam"}`
                       : `Start ${exam.isClass ? "Class" : "Exam"}`}
                   </Link>
                 ) : (

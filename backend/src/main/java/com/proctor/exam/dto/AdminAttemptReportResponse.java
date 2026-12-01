@@ -6,8 +6,7 @@ import java.util.List;
 
 /**
  * Full single-attempt report — the complete picture an admin sees when drilling
- * into a specific attempt. Per spec Section 27: no raw webcam/screen frames;
- * only structured event/score data.
+ * into a specific attempt.
  */
 public record AdminAttemptReportResponse(
         // --- Identity ---
@@ -29,13 +28,9 @@ public record AdminAttemptReportResponse(
         BigDecimal score,
         boolean flaggedForReview,
 
-        // --- Risk ---
-        BigDecimal currentRiskScore,
-
         // --- Proctoring detail ---
         List<ProctoringEventResponse> events,
         List<WarningResponse> warnings,
-        List<RiskPoint> scoreHistory,
 
         // --- Aggregated event counts by severity ---
         long totalEvents,

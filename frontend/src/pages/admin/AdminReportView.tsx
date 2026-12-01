@@ -2,15 +2,6 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile } from "../../api/client";
 import type { AdminAttemptReport } from "../../types";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
 
 export default function AdminReportView() {
   const { examId, attemptId } = useParams();
@@ -140,14 +131,6 @@ export default function AdminReportView() {
     );
   }
 
-  const riskScore = report.currentRiskScore ?? 0;
-  const riskColor =
-    riskScore >= 75
-      ? "text-rose-600 bg-rose-50 border-rose-200"
-      : riskScore >= 40
-      ? "text-amber-600 bg-amber-50 border-amber-200"
-      : "text-emerald-600 bg-emerald-50 border-emerald-200";
-
   return (
     <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
       {/* Top Breadcrumb & Actions */}
@@ -217,7 +200,7 @@ export default function AdminReportView() {
       )}
 
       {/* Hero Overview Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs grid grid-cols-1 md:grid-cols-3 gap-6">
         <div>
           <span className="text-xs uppercase tracking-wider text-slate-400 font-bold">Student</span>
           <p className="text-lg font-semibold text-slate-900 mt-1">{report.studentEmail}</p>
@@ -245,16 +228,6 @@ export default function AdminReportView() {
           </div>
           <p className="text-xl font-bold text-slate-900 mt-2">
             Score: {report.score !== null ? `${report.score} pts` : "Pending"}
-          </p>
-        </div>
-
-        <div>
-          <span className="text-xs uppercase tracking-wider text-slate-400 font-bold">Risk Assessment</span>
-          <div className={`mt-2 inline-flex items-center px-3 py-1 rounded-lg border text-xl font-extrabold ${riskColor}`}>
-            {riskScore.toFixed(1)} / 100
-          </div>
-          <p className="text-xs text-slate-400 mt-1.5">
-            {riskScore >= 75 ? "High risk of academic misconduct" : riskScore >= 40 ? "Moderate suspicious activity" : "Low anomaly level"}
           </p>
         </div>
 
@@ -581,54 +554,6 @@ export default function AdminReportView() {
         </div>
       </div>
 
-      {/* Risk Score Timeline Graph */}
-      {report.riskTimeline && report.riskTimeline.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
-          <div className="mb-4">
-            <h3 className="text-base font-bold text-slate-800">Decayed Risk Score Progression</h3>
-            <p className="text-xs text-slate-500">
-              Evaluated over time with exponential decay. Spikes indicate anomaly density.
-            </p>
-          </div>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={report.riskTimeline.map((pt) => ({
-                time: new Date(pt.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-                score: Math.max(0, Math.min(100, Number(pt.score ?? (pt as any).riskScore ?? 0))),
-                event: pt.eventType || "Anomaly",
-              }))}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="time" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#64748b" }} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      return (
-                        <div className="bg-slate-900 text-white text-xs p-2 rounded shadow-lg">
-                          <p className="font-bold">{data.time}</p>
-                          <p className="text-rose-300">Risk Score: {data.score}</p>
-                          <p className="text-slate-300">Event: {data.event}</p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="score"
-                  stroke="#ef4444"
-                  strokeWidth={2.5}
-                  dot={{ r: 3, fill: "#ef4444" }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      )}
-
       {/* Behavioral Warnings Issued */}
       {report.warnings.length > 0 && (
         <div className="bg-white border border-amber-200 rounded-xl p-6 shadow-xs bg-amber-50/20">
@@ -648,7 +573,6 @@ export default function AdminReportView() {
                   <span className="font-medium text-slate-800">{w.message}</span>
                 </div>
                 <div className="text-right text-xs text-slate-500">
-                  <span>Risk: {w.riskScoreAtTime} pts</span> &middot;{" "}
                   <span>{new Date(w.createdAt).toLocaleTimeString()}</span>
                 </div>
               </div>

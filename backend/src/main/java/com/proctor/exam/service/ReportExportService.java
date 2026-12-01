@@ -33,7 +33,6 @@ public class ReportExportService {
     private final ProctoringEventRepository eventRepository;
     private final WarningRepository warningRepository;
     private final StudentRepository studentRepository;
-    private final RiskEngine riskEngine;
     private final ExamRepository examRepository;
     private final ExamAnswerRepository answerRepository;
     private final ExamQuestionRepository questionRepository;
@@ -43,7 +42,6 @@ public class ReportExportService {
                                ProctoringEventRepository eventRepository,
                                WarningRepository warningRepository,
                                StudentRepository studentRepository,
-                               RiskEngine riskEngine,
                                ExamRepository examRepository,
                                ExamAnswerRepository answerRepository,
                                ExamQuestionRepository questionRepository,
@@ -52,7 +50,6 @@ public class ReportExportService {
         this.eventRepository = eventRepository;
         this.warningRepository = warningRepository;
         this.studentRepository = studentRepository;
-        this.riskEngine = riskEngine;
         this.examRepository = examRepository;
         this.answerRepository = answerRepository;
         this.questionRepository = questionRepository;
@@ -72,7 +69,6 @@ public class ReportExportService {
         sb.append("Status,").append(ctx.attempt.getStatus()).append('\n');
         sb.append("Score,").append(nullSafe(ctx.attempt.getScore())).append('\n');
         sb.append("Flagged for Review,").append(Boolean.TRUE.equals(ctx.attempt.getFlaggedForReview())).append('\n');
-        sb.append("Risk Score,").append(ctx.riskScore).append('\n');
         sb.append("Start Time,").append(format(ctx.attempt.getStartTime())).append('\n');
         sb.append("End Time,").append(format(ctx.attempt.getEndTime())).append('\n');
         sb.append('\n');
@@ -109,7 +105,6 @@ public class ReportExportService {
             addRow(summary, r++, null, "Status", ctx.attempt.getStatus());
             addRow(summary, r++, null, "Score", nullSafe(ctx.attempt.getScore()));
             addRow(summary, r++, null, "Flagged for Review", String.valueOf(Boolean.TRUE.equals(ctx.attempt.getFlaggedForReview())));
-            addRow(summary, r++, null, "Risk Score", ctx.riskScore.toPlainString());
             addRow(summary, r++, null, "Start Time", format(ctx.attempt.getStartTime()));
             addRow(summary, r++, null, "End Time", format(ctx.attempt.getEndTime()));
 
@@ -132,14 +127,14 @@ public class ReportExportService {
             // --- Warnings sheet ---
             Sheet warnings = wb.createSheet("Warnings");
             int wr = 0;
-            addRow(warnings, wr++, headerStyle, "ID", "Level", "Message", "Risk Score At Time", "Created At");
+            addRow(warnings, wr++, headerStyle, "ID", "Level", "Message", "Created At");
             for (Warning w : ctx.warnings) {
                 addRow(warnings, wr++, null,
                        String.valueOf(w.getId()), String.valueOf(w.getLevel()),
-                       w.getMessage(), String.valueOf(w.getRiskScoreAtTime()),
+                       w.getMessage(),
                        format(w.getCreatedAt()));
             }
-            for (int i = 0; i < 5; i++) warnings.autoSizeColumn(i);
+            for (int i = 0; i < 4; i++) warnings.autoSizeColumn(i);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             wb.write(out);
@@ -196,7 +191,6 @@ public class ReportExportService {
             addPdfRow(summaryTable, "Evaluation Status", ctx.attempt.getStatus());
             addPdfRow(summaryTable, "Verified Marks Awarded", (ctx.attempt.getScore() != null ? ctx.attempt.getScore().toPlainString() + " pts" : "Pending Evaluation"));
             addPdfRow(summaryTable, "Proctoring Integrity", Boolean.TRUE.equals(ctx.attempt.getFlaggedForReview()) ? "Flagged for Review" : "Clear / Verified");
-            addPdfRow(summaryTable, "Decayed Risk Score", ctx.riskScore.toPlainString() + " / 100");
             addPdfRow(summaryTable, "Exam Started", format(ctx.attempt.getStartTime()));
             addPdfRow(summaryTable, "Exam Completed", format(ctx.attempt.getEndTime()));
             doc.add(summaryTable);
@@ -225,10 +219,10 @@ public class ReportExportService {
                 doc.add(new com.lowagie.text.Paragraph("Warnings", sectionFont));
                 com.lowagie.text.pdf.PdfPTable wTable = new com.lowagie.text.pdf.PdfPTable(3);
                 wTable.setWidthPercentage(100);
-                addPdfHeaderRow(wTable, "Level", "Message", "Risk Score");
+                addPdfHeaderRow(wTable, "Level", "Message", "Created At");
                 for (Warning w : ctx.warnings) {
                     addPdfRow(wTable, String.valueOf(w.getLevel()), w.getMessage(),
-                              String.valueOf(w.getRiskScoreAtTime()));
+                              format(w.getCreatedAt()));
                 }
                 doc.add(wTable);
             }
@@ -281,13 +275,6 @@ public class ReportExportService {
             severityCounts.merge(ev.getSeverity(), 1L, Long::sum);
         }
 
-        List<RiskPoint> scoreHistory = new ArrayList<>();
-        Map<String, Integer> weights = riskEngine.resolveWeights(exam);
-        for (ProctoringEvent ev : ctx.events) {
-            BigDecimal s = riskEngine.computeDecayedRiskScore(ctx.events, weights, ev.getOccurredAt());
-            scoreHistory.add(new RiskPoint(ev.getOccurredAt(), s, ev.getEventType(), null));
-        }
-
         List<ProctoringEventResponse> eventResponses = ctx.events.stream()
                 .map(e -> new ProctoringEventResponse(e.getId(), e.getAttempt().getId(),
                         e.getEventType(), e.getSeverity(), e.getConfidence(),
@@ -296,7 +283,7 @@ public class ReportExportService {
 
         List<WarningResponse> warningResponses = ctx.warnings.stream()
                 .map(w -> new WarningResponse(w.getId(), w.getAttempt().getId(),
-                        w.getLevel(), w.getMessage(), w.getRiskScoreAtTime(), w.getCreatedAt()))
+                        w.getLevel(), w.getMessage(), w.getCreatedAt()))
                 .toList();
 
         // Build question and answer responses for human examination analysis
@@ -353,8 +340,8 @@ public class ReportExportService {
                 a.getAttemptNumber() != null ? a.getAttemptNumber() : 1,
                 exam.getName(), exam.getSubject(), exam.getDurationMinutes(),
                 a.getStatus(), a.getStartTime(), a.getEndTime(), a.getScore(),
-                Boolean.TRUE.equals(a.getFlaggedForReview()), ctx.riskScore,
-                eventResponses, warningResponses, scoreHistory,
+                Boolean.TRUE.equals(a.getFlaggedForReview()),
+                eventResponses, warningResponses,
                 ctx.events.size(),
                 severityCounts.getOrDefault("INFO", 0L),
                 severityCounts.getOrDefault("LOW", 0L),
@@ -451,13 +438,11 @@ public class ReportExportService {
 
             // Consolidated Candidates Table
             doc.add(new com.lowagie.text.Paragraph("Consolidated Student Roster & Marks Summary (" + attempts.size() + " Candidates)", sectionFont));
-            com.lowagie.text.pdf.PdfPTable rosterTable = new com.lowagie.text.pdf.PdfPTable(7);
+            com.lowagie.text.pdf.PdfPTable rosterTable = new com.lowagie.text.pdf.PdfPTable(6);
             rosterTable.setWidthPercentage(100);
-            float[] widths = {2.2f, 3.0f, 0.8f, 1.4f, 1.3f, 1.2f, 1.4f};
+            float[] widths = {2.4f, 3.2f, 0.9f, 1.5f, 1.4f, 1.6f};
             rosterTable.setWidths(widths);
-            addPdfHeaderRow(rosterTable, "Student", "Email", "Att#", "Status", "Marks", "Risk", "Integrity");
-
-            Map<String, Integer> weights = riskEngine.resolveWeights(exam);
+            addPdfHeaderRow(rosterTable, "Student", "Email", "Att#", "Status", "Marks", "Integrity");
 
             for (ExamAttempt at : attempts) {
                 Optional<Student> stOpt = studentRepository.findByEmailIgnoreCase(at.getStudentEmail());
@@ -465,8 +450,6 @@ public class ReportExportService {
                 String reg = stOpt.map(Student::getRegisterNumber).filter(r -> !r.isBlank()).orElse("");
                 String studentCol = reg.isEmpty() ? sName : sName + "\n[" + reg + "]";
 
-                List<ProctoringEvent> evs = eventRepository.findByAttemptIdOrderByOccurredAtAsc(at.getId());
-                BigDecimal rScore = riskEngine.computeDecayedRiskScore(evs, weights, Instant.now());
                 String scoreStr = at.getScore() != null ? at.getScore().toPlainString() + " pts" : "—";
                 String integrityStr = Boolean.TRUE.equals(at.getFlaggedForReview()) ? "FLAGGED" : "Clear";
 
@@ -476,7 +459,6 @@ public class ReportExportService {
                         String.valueOf(at.getAttemptNumber()),
                         at.getStatus() != null ? at.getStatus() : "—",
                         scoreStr,
-                        rScore.toPlainString(),
                         integrityStr
                 );
             }
@@ -522,7 +504,7 @@ public class ReportExportService {
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     private record Context(ExamAttempt attempt, List<ProctoringEvent> events,
-                           List<Warning> warnings, BigDecimal riskScore) {}
+                           List<Warning> warnings) {}
 
     @Transactional(readOnly = true)
     Context loadContext(Long attemptId) {
@@ -530,9 +512,7 @@ public class ReportExportService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found: " + attemptId));
         List<ProctoringEvent> events = eventRepository.findByAttemptIdOrderByOccurredAtAsc(attemptId);
         List<Warning> warnings = warningRepository.findByAttemptIdOrderByCreatedAtAsc(attemptId);
-        Map<String, Integer> weights = riskEngine.resolveWeights(attempt.getExam());
-        BigDecimal riskScore = riskEngine.computeDecayedRiskScore(events, weights, Instant.now());
-        return new Context(attempt, events, warnings, riskScore);
+        return new Context(attempt, events, warnings);
     }
 
     private String format(Instant t) {
@@ -817,15 +797,15 @@ public class ReportExportService {
         public Instant occurredAt;
         public String violationType;
         public String reason;
-        public String riskScore;
+        public String severity;
         public String action;
 
-        public StrikeDetail(int strike, Instant occurredAt, String violationType, String reason, String riskScore, String action) {
+        public StrikeDetail(int strike, Instant occurredAt, String violationType, String reason, String severity, String action) {
             this.strike = strike;
             this.occurredAt = occurredAt;
             this.violationType = violationType;
             this.reason = reason;
-            this.riskScore = riskScore;
+            this.severity = severity;
             this.action = action;
         }
     }
@@ -1029,7 +1009,7 @@ public class ReportExportService {
                     w.getCreatedAt(),
                     "PROCTORING_VIOLATION",
                     w.getMessage() != null ? w.getMessage() : "Proctoring threshold breach",
-                    w.getRiskScoreAtTime() != null ? w.getRiskScoreAtTime().toPlainString() : "—",
+                    "HIGH",
                     action
             ));
         }

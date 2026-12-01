@@ -117,20 +117,20 @@ public class StudentExamService {
 
         Student student = studentRepository.findByEmail(email).orElse(null);
 
-        boolean isClass = Boolean.TRUE.equals(exam.getIsClass());
+        boolean requirePasskey = Boolean.TRUE.equals(exam.getRequirePasskey());
 
-        // Verify assignment access password if present, or student credentials password (bypassed for class)
-        if (!isClass) {
+        // Verify assignment access password ONLY when the exam creator enabled Passkey
+        if (requirePasskey) {
             if (assignmentOpt.isPresent()) {
                 ExamAssignment assignment = assignmentOpt.get();
                 if (assignment.getAccessPassword() != null && !assignment.getAccessPassword().isBlank()) {
                     if (rawPassword == null || rawPassword.trim().isBlank()) {
-                        return new VerifyStudentResponse(false, null, "Exam access password is required.", false, false, false, false);
+                        return new VerifyStudentResponse(false, null, "Exam passkey is required.", false, false, false, false);
                     }
                     boolean matchesAssignment = assignment.getAccessPassword().trim().equalsIgnoreCase(rawPassword.trim());
                     boolean matchesStudentPwd = (student != null && student.getDisplayPassword() != null && !student.getDisplayPassword().isBlank() && student.getDisplayPassword().trim().equalsIgnoreCase(rawPassword.trim()));
                     if (!matchesAssignment && !matchesStudentPwd) {
-                        return new VerifyStudentResponse(false, null, "Invalid access password. Please check your assigned exam or student password and try again.", false, false, false, false);
+                        return new VerifyStudentResponse(false, null, "Invalid passkey. Please check your assigned exam passkey and try again.", false, false, false, false);
                     }
                 } else if (student != null && student.getDisplayPassword() != null && !student.getDisplayPassword().isBlank()) {
                     if (rawPassword == null || rawPassword.trim().isBlank() || !student.getDisplayPassword().trim().equalsIgnoreCase(rawPassword.trim())) {
@@ -138,12 +138,14 @@ public class StudentExamService {
                     }
                 }
             }
-        } else if (isOpen) {
+        }
+
+        if (isOpen && assignmentOpt.isEmpty()) {
             try {
                 assignmentRepository.save(com.proctor.exam.entity.ExamAssignment.builder()
                         .exam(exam)
                         .studentEmail(email)
-                        .accessPassword(rawPassword != null && !rawPassword.isBlank() ? rawPassword.trim() : "OPEN")
+                        .accessPassword(requirePasskey && rawPassword != null && !rawPassword.isBlank() ? rawPassword.trim() : null)
                         .build());
             } catch (Exception ignored) {}
         }
@@ -159,11 +161,28 @@ public class StudentExamService {
         Set<String> studentIdentifiers = resolveAllStudentIdentifiers(email, rawRegisterNumber);
         List<ExamAttempt> existingAttempts = studentIdentifiers.isEmpty()
                 ? List.of()
-                : attemptRepository.findByExamIdAndStudentIdentifiers(examId, studentIdentifiers);
-        boolean hasCompleted = existingAttempts.stream()
-                .anyMatch(a -> "SUBMITTED".equalsIgnoreCase(a.getStatus()) || "COMPLETED".equalsIgnoreCase(a.getStatus()));
-        if (hasCompleted) {
-            return new VerifyStudentResponse(false, null, "You have already completed and submitted this exam. Re-taking is not allowed.", false, false, false, false);
+                : new ArrayList<>(attemptRepository.findByExamIdAndStudentIdentifiers(examId, studentIdentifiers));
+        existingAttempts.sort((a, b) -> Integer.compare(
+                b.getAttemptNumber() != null ? b.getAttemptNumber() : 0,
+                a.getAttemptNumber() != null ? a.getAttemptNumber() : 0
+        ));
+
+        boolean hasResumableAttempt = !existingAttempts.isEmpty()
+                && ("IN_PROGRESS".equalsIgnoreCase(existingAttempts.get(0).getStatus())
+                    || "INCOMPLETE".equalsIgnoreCase(existingAttempts.get(0).getStatus()));
+
+        if (!hasResumableAttempt && exam.getMaxAttempts() != null) {
+            long consumedAttempts = existingAttempts.stream()
+                    .filter(a -> {
+                        String st = a.getStatus() != null ? a.getStatus().toUpperCase() : "";
+                        return st.equals("SUBMITTED") || st.equals("COMPLETED") || st.equals("TERMINATED") || st.equals("EXPIRED");
+                    })
+                    .count();
+            if (consumedAttempts >= exam.getMaxAttempts()) {
+                return new VerifyStudentResponse(false, null,
+                        "Maximum attempts (" + exam.getMaxAttempts() + ") reached for this exam. Contact your instructor to re-grant access.",
+                        false, false, false, false);
+            }
         }
 
         if (student == null) {
@@ -226,7 +245,11 @@ public class StudentExamService {
         Set<String> studentIdentifiers = resolveAllStudentIdentifiers(studentEmail, null);
         List<ExamAttempt> existingAttempts = studentIdentifiers.isEmpty()
                 ? List.of()
-                : attemptRepository.findByExamIdAndStudentIdentifiers(examId, studentIdentifiers);
+                : new ArrayList<>(attemptRepository.findByExamIdAndStudentIdentifiers(examId, studentIdentifiers));
+        existingAttempts.sort((a, b) -> Integer.compare(
+                b.getAttemptNumber() != null ? b.getAttemptNumber() : 0,
+                a.getAttemptNumber() != null ? a.getAttemptNumber() : 0
+        ));
 
         boolean isOpen = exam.isOpenToAll();
         Optional<ExamAssignment> assignmentOpt = assignmentRepository.findByExamIdAndStudentEmailIgnoreCase(examId, studentEmail);
@@ -241,127 +264,167 @@ public class StudentExamService {
         }
 
         boolean isClass = Boolean.TRUE.equals(exam.getIsClass());
-        boolean hasCompleted = existingAttempts.stream()
-                .anyMatch(a -> "SUBMITTED".equalsIgnoreCase(a.getStatus()) || "COMPLETED".equalsIgnoreCase(a.getStatus()));
-        if (hasCompleted) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "You have already completed and submitted this exam. Re-taking is not allowed.");
-        }
 
-        if (!isClass) {
-            boolean hasTerminatedOrExpired = existingAttempts.stream()
-                    .anyMatch(a -> "TERMINATED".equalsIgnoreCase(a.getStatus()) || "EXPIRED".equalsIgnoreCase(a.getStatus()));
-            if (hasTerminatedOrExpired) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "This exam was terminated or timed out. Re-taking is not allowed.");
+        // Check if the latest attempt is resumable (IN_PROGRESS or INCOMPLETE — including after Re-grant Access)
+        ExamAttempt resumable = null;
+        if (!existingAttempts.isEmpty()) {
+            ExamAttempt latest = existingAttempts.get(0);
+            if ("IN_PROGRESS".equalsIgnoreCase(latest.getStatus()) || "INCOMPLETE".equalsIgnoreCase(latest.getStatus())) {
+                if ("IN_PROGRESS".equalsIgnoreCase(latest.getStatus())
+                        && !isClass && exam.getDurationMinutes() != null && exam.getDurationMinutes() > 0 && latest.getStartTime() != null) {
+                    long elapsedSeconds = Math.max(0, java.time.temporal.ChronoUnit.SECONDS.between(latest.getStartTime(), now));
+                    if (elapsedSeconds >= (long) exam.getDurationMinutes() * 60) {
+                        latest.setStatus("EXPIRED");
+                        latest.setEndTime(now);
+                        attemptRepository.save(latest);
+                    } else {
+                        resumable = latest;
+                    }
+                } else {
+                    resumable = latest;
+                }
             }
         }
-
-        // Resume an in-progress or incomplete attempt if one exists, instead of silently starting a new one.
-        Optional<ExamAttempt> resumable = existingAttempts
-                .stream()
-                .filter(a -> "IN_PROGRESS".equalsIgnoreCase(a.getStatus()) || "INCOMPLETE".equalsIgnoreCase(a.getStatus()))
-                .findFirst();
 
         ExamAttempt attempt;
         List<Long> orderedQuestionIds;
 
-        if (resumable.isPresent()) {
-            attempt = resumable.get();
-            // If it's a formal exam and in progress, check if allocated duration has expired
-            if (!isClass && exam.getDurationMinutes() != null && exam.getDurationMinutes() > 0 && attempt.getStartTime() != null) {
-                long elapsedSeconds = Math.max(0, java.time.temporal.ChronoUnit.SECONDS.between(attempt.getStartTime(), trustedTimeService.now()));
-                if (elapsedSeconds >= (long) exam.getDurationMinutes() * 60) {
-                    attempt.setStatus("EXPIRED");
-                    attempt.setEndTime(trustedTimeService.now());
-                    attemptRepository.save(attempt);
-                    throw new ApiException(HttpStatus.FORBIDDEN, "The time allotted for this exam has expired.");
-                }
-            }
+        if (resumable != null) {
+            attempt = resumable;
             if ("INCOMPLETE".equalsIgnoreCase(attempt.getStatus())) {
                 attempt.setStatus("IN_PROGRESS");
+                attempt.setStartTime(now);
                 attempt = attemptRepository.save(attempt);
             }
             orderedQuestionIds = decodeOrder(attempt.getQuestionOrder());
         } else {
+            long consumedAttempts = existingAttempts.stream()
+                    .filter(a -> {
+                        String st = a.getStatus() != null ? a.getStatus().toUpperCase() : "";
+                        return st.equals("SUBMITTED") || st.equals("COMPLETED") || st.equals("TERMINATED") || st.equals("EXPIRED");
+                    })
+                    .count();
+
+            if (exam.getMaxAttempts() != null && consumedAttempts >= exam.getMaxAttempts()) {
+                throw new ApiException(HttpStatus.FORBIDDEN,
+                        "Maximum attempts (" + exam.getMaxAttempts() + ") reached for this exam. Contact your instructor to re-grant access.");
+            }
+
             int nextAttemptNumber = existingAttempts.stream()
                     .mapToInt(a -> a.getAttemptNumber() != null ? a.getAttemptNumber() : 0)
                     .max()
                     .orElse(0) + 1;
 
-            if (!isClass && exam.getMaxAttempts() != null && nextAttemptNumber > exam.getMaxAttempts()) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Maximum attempts reached for this exam.");
+            // If student already attempted this exam previously, preserve the EXACT same question order so no attended questions ever disappear!
+            List<Long> previousOrder = null;
+            for (ExamAttempt prev : existingAttempts) {
+                if (prev.getQuestionOrder() != null && !prev.getQuestionOrder().isBlank()) {
+                    try {
+                        List<Long> decoded = decodeOrder(prev.getQuestionOrder());
+                        if (!decoded.isEmpty()) {
+                            previousOrder = decoded;
+                            break;
+                        }
+                    } catch (Exception ignored) {}
+                }
             }
 
-            // --- Prefer pre-assigned questions if admin has explicitly set up random assignment ---
-            Optional<com.proctor.exam.entity.StudentQuestionAssignment> sqaOpt =
-                    sqaRepository.findByExamIdAndStudentEmailIgnoreCase(examId, studentEmail);
-
-            if (sqaOpt.isPresent()) {
-                // Use the admin-assigned subset
-                com.proctor.exam.entity.StudentQuestionAssignment sqa = sqaOpt.get();
-                try {
-                    orderedQuestionIds = objectMapper.readValue(
-                            sqa.getQuestionIds(),
-                            new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {});
-                } catch (Exception e) {
-                    orderedQuestionIds = List.of();
-                }
+            if (previousOrder != null && !previousOrder.isEmpty()) {
+                orderedQuestionIds = new ArrayList<>(previousOrder);
             } else {
-                // Filter bank so student only receives Course Coordinator questions + questions from their assigned professor
-                List<ExamQuestion> allBank = questionRepository.findByExamIdOrderByDisplayOrderAsc(examId);
+                // --- Prefer pre-assigned questions if admin has explicitly set up random assignment ---
+                Optional<com.proctor.exam.entity.StudentQuestionAssignment> sqaOpt =
+                        sqaRepository.findByExamIdAndStudentEmailIgnoreCase(examId, studentEmail);
 
-                Long assignerId = assignmentOpt.map(ExamAssignment::getAssignedByProfessorId).orElse(null);
-                String assignerEmail = assignmentOpt.map(ExamAssignment::getAssignedByProfessorEmail).orElse(null);
-                if (assignerId == null && assignerEmail == null) {
-                    assignerId = exam.getAssignedProfessorId();
-                    assignerEmail = exam.getAssignedProfessorEmail();
-                }
+                if (sqaOpt.isPresent()) {
+                    com.proctor.exam.entity.StudentQuestionAssignment sqa = sqaOpt.get();
+                    try {
+                        orderedQuestionIds = objectMapper.readValue(
+                                sqa.getQuestionIds(),
+                                new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {});
+                    } catch (Exception e) {
+                        orderedQuestionIds = List.of();
+                    }
+                } else {
+                    // Filter bank so student only receives Course Coordinator questions + questions from their assigned professor
+                    List<ExamQuestion> allBank = questionRepository.findByExamIdOrderByDisplayOrderAsc(examId);
 
-                Long targetProfId = null;
-                Long targetAdminId = null;
+                    Long assignerId = assignmentOpt.map(ExamAssignment::getAssignedByProfessorId).orElse(null);
+                    String assignerEmail = assignmentOpt.map(ExamAssignment::getAssignedByProfessorEmail).orElse(null);
+                    if (assignerId == null && assignerEmail == null) {
+                        assignerId = exam.getAssignedProfessorId();
+                        assignerEmail = exam.getAssignedProfessorEmail();
+                    }
 
-                if (assignerEmail != null && !assignerEmail.isBlank() && !"ALL_PROFESSORS".equalsIgnoreCase(assignerEmail)) {
-                    Professor p = professorRepository.findByEmailIgnoreCase(assignerEmail.trim()).orElse(null);
-                    Admin a = adminRepository.findByEmail(assignerEmail.trim().toLowerCase()).orElse(null);
-                    if (p != null) targetProfId = p.getId();
-                    if (a != null) targetAdminId = a.getId();
-                }
-                if (targetProfId == null && assignerId != null) {
-                    Professor p = professorRepository.findById(assignerId).orElse(null);
-                    if (p != null) {
-                        targetProfId = p.getId();
-                        Admin a = adminRepository.findByEmail(p.getEmail().toLowerCase()).orElse(null);
+                    Long targetProfId = null;
+                    Long targetAdminId = null;
+
+                    if (assignerEmail != null && !assignerEmail.isBlank() && !"ALL_PROFESSORS".equalsIgnoreCase(assignerEmail)) {
+                        Professor p = professorRepository.findByEmailIgnoreCase(assignerEmail.trim()).orElse(null);
+                        Admin a = adminRepository.findByEmail(assignerEmail.trim().toLowerCase()).orElse(null);
+                        if (p != null) targetProfId = p.getId();
                         if (a != null) targetAdminId = a.getId();
-                    } else {
-                        Admin a = adminRepository.findById(assignerId).orElse(null);
-                        if (a != null) {
-                            targetAdminId = a.getId();
-                            Professor pFromA = professorRepository.findByEmailIgnoreCase(a.getEmail()).orElse(null);
-                            if (pFromA != null) targetProfId = pFromA.getId();
+                    }
+                    if (targetProfId == null && assignerId != null) {
+                        Professor p = professorRepository.findById(assignerId).orElse(null);
+                        if (p != null) {
+                            targetProfId = p.getId();
+                            Admin a = adminRepository.findByEmail(p.getEmail().toLowerCase()).orElse(null);
+                            if (a != null) targetAdminId = a.getId();
+                        } else {
+                            Admin a = adminRepository.findById(assignerId).orElse(null);
+                            if (a != null) {
+                                targetAdminId = a.getId();
+                                Professor pFromA = professorRepository.findByEmailIgnoreCase(a.getEmail()).orElse(null);
+                                if (pFromA != null) targetProfId = pFromA.getId();
+                            }
+                        }
+                    }
+
+                    final Long finalProfId = targetProfId;
+                    final Long finalAdminId = targetAdminId;
+
+                    List<ExamQuestion> bank = allBank.stream()
+                            .filter(q -> isCoordinatorQuestion(q, exam)
+                                    || (finalProfId != null && finalProfId.equals(q.getCreatedBy()))
+                                    || (finalAdminId != null && finalAdminId.equals(q.getCreatedBy())))
+                            .toList();
+
+                    if (bank.isEmpty()) {
+                        bank = allBank;
+                    }
+                    List<ExamQuestion> selected = new ArrayList<>(bank);
+                    if (Boolean.TRUE.equals(exam.getRandomizeQuestions())) {
+                        Collections.shuffle(selected);
+                    }
+                    int take = (exam.getNumQuestions() != null && exam.getNumQuestions() > 0 && !Boolean.TRUE.equals(exam.getIsClass()))
+                            ? Math.min(exam.getNumQuestions(), selected.size())
+                            : selected.size();
+                    selected = selected.subList(0, take);
+                    orderedQuestionIds = new ArrayList<>(selected.stream().map(ExamQuestion::getId).toList());
+                }
+            }
+
+            // Collect all previously attended answers across prior attempts so NO attended question disappears
+            Map<Long, ExamAnswer> priorAnswersByQid = new LinkedHashMap<>();
+            // Iterate oldest -> newest so latest attended answer per question wins
+            List<ExamAttempt> chronological = new ArrayList<>(existingAttempts);
+            Collections.reverse(chronological);
+            for (ExamAttempt prev : chronological) {
+                List<ExamAnswer> prevAnswers = answerRepository.findByAttemptId(prev.getId());
+                if (prevAnswers == null) continue;
+                for (ExamAnswer ea : prevAnswers) {
+                    if (ea.getQuestion() == null) continue;
+                    boolean hasContent = ea.getSelectedOption() != null
+                            || (ea.getCodeSubmission() != null && !ea.getCodeSubmission().isBlank());
+                    if (hasContent) {
+                        Long qid = ea.getQuestion().getId();
+                        priorAnswersByQid.put(qid, ea);
+                        if (!orderedQuestionIds.contains(qid)) {
+                            orderedQuestionIds.add(qid);
                         }
                     }
                 }
-
-                final Long finalProfId = targetProfId;
-                final Long finalAdminId = targetAdminId;
-
-                List<ExamQuestion> bank = allBank.stream()
-                        .filter(q -> isCoordinatorQuestion(q, exam) 
-                                || (finalProfId != null && finalProfId.equals(q.getCreatedBy()))
-                                || (finalAdminId != null && finalAdminId.equals(q.getCreatedBy())))
-                        .toList();
-
-                if (bank.isEmpty()) {
-                    bank = allBank;
-                }
-                List<ExamQuestion> selected = new ArrayList<>(bank);
-                if (Boolean.TRUE.equals(exam.getRandomizeQuestions())) {
-                    Collections.shuffle(selected);
-                }
-                int take = (exam.getNumQuestions() != null && exam.getNumQuestions() > 0 && !Boolean.TRUE.equals(exam.getIsClass()))
-                        ? Math.min(exam.getNumQuestions(), selected.size())
-                        : selected.size();
-                selected = selected.subList(0, take);
-                orderedQuestionIds = selected.stream().map(ExamQuestion::getId).toList();
             }
 
             attempt = ExamAttempt.builder()
@@ -373,6 +436,25 @@ public class StudentExamService {
                     .startTime(now)
                     .build();
             attempt = attemptRepository.save(attempt);
+
+            // Carry forward all attended answers into the new attempt
+            for (ExamAnswer prevAns : priorAnswersByQid.values()) {
+                ExamAnswer carried = ExamAnswer.builder()
+                        .attempt(attempt)
+                        .question(prevAns.getQuestion())
+                        .selectedOption(prevAns.getSelectedOption())
+                        .isCorrect(prevAns.getIsCorrect())
+                        .marksAwarded(prevAns.getMarksAwarded())
+                        .answeredAt(prevAns.getAnsweredAt())
+                        .codeSubmission(prevAns.getCodeSubmission())
+                        .codeLanguage(prevAns.getCodeLanguage())
+                        .testCasesPassed(prevAns.getTestCasesPassed())
+                        .totalTestCases(prevAns.getTotalTestCases())
+                        .executionOutput(prevAns.getExecutionOutput())
+                        .isFinalized(Boolean.TRUE.equals(prevAns.getIsFinalized()))
+                        .build();
+                answerRepository.save(carried);
+            }
         }
 
         Map<Long, ExamQuestion> byId = new HashMap<>();
@@ -406,7 +488,9 @@ public class StudentExamService {
                         // A coding question is completed when finalized or test cases passed, and not explicitly failed
                         boolean trulyPassed = ea.getTotalTestCases() != null && ea.getTotalTestCases() > 0
                                 && ea.getTestCasesPassed() != null && ea.getTestCasesPassed().equals(ea.getTotalTestCases());
-                        boolean isCodingCompleted = Boolean.TRUE.equals(ea.getIsCorrect()) || trulyPassed;
+                        boolean isCodingCompleted = Boolean.TRUE.equals(ea.getIsFinalized())
+                                || Boolean.TRUE.equals(ea.getIsCorrect())
+                                || trulyPassed;
                         if (isCodingCompleted) {
                             completed = true;
                         }
@@ -450,7 +534,9 @@ public class StudentExamService {
                 completedQuestionIds,
                 firstIncompleteQuestionIndex,
                 warningStrikes,
-                maxWarnings
+                maxWarnings,
+                attempt.getAttemptNumber() != null ? attempt.getAttemptNumber() : 1,
+                exam.getMaxAttempts()
         );
     }
 
@@ -482,7 +568,6 @@ public class StudentExamService {
                 q.getMarks(),
                 q.getCodeTemplate(),
                 q.getAllowedLanguages(),
-                q.getConstraints(),
                 sampleCases
         );
     }

@@ -16,6 +16,5 @@ public record StudentQuestionResponse(
         BigDecimal marks,
         String codeTemplate,
         String allowedLanguages,
-        String constraints,
         List<TestCaseResponse> sampleTestCases
 ) {}

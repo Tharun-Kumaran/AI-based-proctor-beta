@@ -233,13 +233,21 @@ export default function Home() {
                   Department: <span className="text-indigo-600 font-semibold">{user?.department || "All"}</span>
                 </p>
               </div>
-              <Link
-                to="/admin/dashboard"
-                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
-              >
-                <span>Department Portal</span>
-                <span>→</span>
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/admin/exams/new"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
+                >
+                  <span>+ Create Exam</span>
+                </Link>
+                <Link
+                  to="/admin/dashboard"
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
+                >
+                  <span>Department Portal</span>
+                  <span>→</span>
+                </Link>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -318,13 +326,21 @@ export default function Home() {
                   Department: <span className="text-emerald-600 font-semibold">{user?.department || "Department"}</span> • Staff Code: <span className="font-mono text-slate-700">{user?.identifier || "N/A"}</span>
                 </p>
               </div>
-              <Link
-                to="/admin/dashboard"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
-              >
-                <span>Professor Dashboard</span>
-                <span>→</span>
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/admin/exams/new"
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
+                >
+                  <span>+ Create Exam</span>
+                </Link>
+                <Link
+                  to="/admin/dashboard"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex items-center gap-1.5"
+                >
+                  <span>Professor Dashboard</span>
+                  <span>→</span>
+                </Link>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -534,6 +550,10 @@ export default function Home() {
                         )}
                         <p className="text-xs text-slate-500 line-clamp-2 mb-4">
                           {exam.numQuestions} Questions • {exam.isClass ? "Class Assessment" : "Monitored Session"}
+                          {" • "}
+                          {exam.maxAttempts != null
+                            ? `Attempts: ${exam.attemptsUsed ?? 0}/${exam.maxAttempts}`
+                            : "♾️ Unlimited Attempts"}
                         </p>
                       </div>
 

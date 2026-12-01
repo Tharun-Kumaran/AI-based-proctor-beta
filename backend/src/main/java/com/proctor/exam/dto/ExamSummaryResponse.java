@@ -16,5 +16,8 @@ public record ExamSummaryResponse(
         String assignedProfessorName,
         Boolean isClass,
         Boolean openToAll,
-        String studentAttemptStatus
+        String studentAttemptStatus,
+        Boolean requirePasskey,
+        Integer maxAttempts,
+        Integer attemptsUsed
 ) {}

@@ -1,0 +1,15 @@
+{
+  "intensity": "balanced",
+  "weaveDecoys": true,
+  "exclude": [
+    "**/.env",
+    "**/.env.*",
+    "*.exe",
+    ".ngrok.exe.old",
+    "test_*",
+    "ai-service/test_*.py",
+    "backend/target/**",
+    "frontend/dist/mediapipe-wasm/**",
+    "mediapipe-wasm/**"
+  ]
+}

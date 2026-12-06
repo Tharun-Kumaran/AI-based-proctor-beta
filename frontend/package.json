@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:hardened": "npm run build && bla harden dist --intensity balanced --apply --exclude mediapipe-wasm/**",
+    "harden:restore": "bla harden dist --restore",
     "lint": "oxlint",
+    "lint:bla": "bla lint dist --exclude mediapipe-wasm/**",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -29,6 +32,7 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.6.1",
+    "bla-agents": "^3.8.0",
     "oxlint": "^1.81.0",
     "postcss": "^8.5.28",
     "tailwindcss": "^4.3.3",

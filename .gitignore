@@ -26,6 +26,13 @@ frontend/dist/
 **/dist/
 .vite/
 
+# BLA (Blind LLM Agents) Hardening Artifacts
+.bla-hardened/
+**/.bla-hardened/
+.bla-originals/
+**/.bla-originals/
+*.bla-manifest.json
+
 # Python (AI Service & Training)
 ai-service/__pycache__/
 **/__pycache__/

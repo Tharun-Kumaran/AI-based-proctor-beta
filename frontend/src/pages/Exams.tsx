@@ -56,9 +56,9 @@ export default function Exams() {
       {!loading && !error && exams.length === 0 && (
         <p className="text-slate-500">
           {isStudent
-            ? "No examinations or classes are currently assigned to your account. Check back later or contact your professor."
+            ? "No examinations or observations are currently assigned to your account. Check back later or contact your professor."
             : isProfessor
-            ? "No examinations or classes are currently assigned to you or created by you. Create a new examination or ask your Course Coordinator to assign a class."
+            ? "No examinations or observations are currently assigned to you or created by you. Create a new examination or ask your Course Coordinator to assign an observation."
             : "No exams are published yet. Check back later."}
         </p>
       )}
@@ -92,7 +92,7 @@ export default function Exams() {
                       </span>
                     ) : exam.isClass ? (
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        🏫 Class
+                        🔭 Observation
                       </span>
                     ) : isStudent ? (
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
@@ -109,7 +109,7 @@ export default function Exams() {
               <div className="text-sm text-slate-600 space-y-1 mb-4">
                 <p>
                   {exam.numQuestions} questions &middot;{" "}
-                  {exam.isClass ? "♾️ Untimed Class" : exam.durationMinutes ? `${exam.durationMinutes} min` : "♾️ Untimed"}
+                  {exam.isClass ? "♾️ Untimed Observation" : exam.durationMinutes ? `${exam.durationMinutes} min` : "♾️ Untimed"}
                   {" "}&middot;{" "}
                   {exam.maxAttempts != null
                     ? `Attempts: ${exam.attemptsUsed ?? 0}/${exam.maxAttempts}`
@@ -139,8 +139,8 @@ export default function Exams() {
                     }`}
                   >
                     {exam.studentAttemptStatus === "INCOMPLETE"
-                      ? `Resume ${exam.isClass ? "Class" : "Exam"}`
-                      : `Start ${exam.isClass ? "Class" : "Exam"}`}
+                      ? `Resume ${exam.isClass ? "Observation" : "Exam"}`
+                      : `Start ${exam.isClass ? "Observation" : "Exam"}`}
                   </Link>
                 ) : (
                   <button disabled className="w-full bg-slate-100 text-slate-400 py-2 rounded-md font-medium cursor-not-allowed">

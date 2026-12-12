@@ -516,7 +516,7 @@ export default function Home() {
                               </span>
                             ) : exam.isClass ? (
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                🏫 Class
+                                🔭 Observation
                               </span>
                             ) : (
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
@@ -526,7 +526,7 @@ export default function Home() {
                           </div>
                           {exam.isClass ? (
                             <span className="text-xs text-indigo-600 font-semibold font-mono whitespace-nowrap">
-                              ♾️ Untimed Class
+                              ♾️ Untimed Observation
                             </span>
                           ) : exam.durationMinutes ? (
                             <span className="text-xs text-slate-500 font-mono whitespace-nowrap">
@@ -549,7 +549,7 @@ export default function Home() {
                           </p>
                         )}
                         <p className="text-xs text-slate-500 line-clamp-2 mb-4">
-                          {exam.numQuestions} Questions • {exam.isClass ? "Class Assessment" : "Monitored Session"}
+                          {exam.numQuestions} Questions • {exam.isClass ? "Observation Assessment" : "Monitored Session"}
                           {" • "}
                           {exam.maxAttempts != null
                             ? `Attempts: ${exam.attemptsUsed ?? 0}/${exam.maxAttempts}`
@@ -608,8 +608,8 @@ export default function Home() {
                             }`}
                           >
                             {exam.studentAttemptStatus === "INCOMPLETE"
-                              ? `Resume ${exam.isClass ? "Class" : "Exam"} →`
-                              : `Start ${exam.isClass ? "Class" : "Exam"} →`}
+                              ? `Resume ${exam.isClass ? "Observation" : "Exam"} →`
+                              : `Start ${exam.isClass ? "Observation" : "Exam"} →`}
                           </Link>
                         ) : (
                           <Link

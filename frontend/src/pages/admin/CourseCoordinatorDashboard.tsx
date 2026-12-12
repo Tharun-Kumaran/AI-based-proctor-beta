@@ -162,7 +162,7 @@ export default function CourseCoordinatorDashboard() {
     setClassError(null);
 
     if (!classForm.assignedProfessorEmail) {
-      setClassError("Please assign a Professor / Faculty member for this class. The coordinator assigns the professor, who will then manage questions and students.");
+      setClassError("Please assign a Professor / Faculty member for this observation. The coordinator assigns the professor, who will then manage questions and students.");
       return;
     }
 
@@ -201,18 +201,18 @@ export default function CourseCoordinatorDashboard() {
         );
         await loadData();
         setSuccessMsg(
-          `Class '${newExam.name}' created and assigned to ALL department faculty (${faculties.length} professors)!`
+          `Observation '${newExam.name}' created and assigned to ALL department faculty (${faculties.length} professors)!`
         );
       } else {
         setClasses((prev) => [newExam, ...prev]);
         setSuccessMsg(
-          `Class '${newExam.name}' created with infinite attempts and assigned to ${newExam.assignedProfessorName || classForm.assignedProfessorName || "selected professor"}!`
+          `Observation '${newExam.name}' created with infinite attempts and assigned to ${newExam.assignedProfessorName || classForm.assignedProfessorName || "selected professor"}!`
         );
       }
       setActiveTab("classes");
       setTimeout(() => setSuccessMsg(null), 6000);
     } catch (err) {
-      setClassError(err instanceof Error ? err.message : "Could not create class / exam.");
+      setClassError(err instanceof Error ? err.message : "Could not create observation / exam.");
     } finally {
       setClassSubmitting(false);
     }
@@ -221,7 +221,7 @@ export default function CourseCoordinatorDashboard() {
   async function handleAssignAllProfessors(examToAssign: Exam) {
     if (
       !window.confirm(
-        `Assign class '${examToAssign.name}' to ALL professors in ${departmentName} (${faculties.length} professors)?\n\nAll professors will see and manage this single unified class. Student data and progress will be gathered in one class without cloning.`
+        `Assign observation '${examToAssign.name}' to ALL professors in ${departmentName} (${faculties.length} professors)?\n\nAll professors will see and manage this single unified observation. Student data and progress will be gathered in one observation without cloning.`
       )
     ) {
       return;
@@ -233,7 +233,7 @@ export default function CourseCoordinatorDashboard() {
         undefined,
         "admin"
       );
-      setSuccessMsg(`✓ Successfully assigned unified class to all ${faculties.length} professors in ${departmentName}!`);
+      setSuccessMsg(`✓ Successfully assigned unified observation to all ${faculties.length} professors in ${departmentName}!`);
       setReassigningExam(null);
       await loadData();
       setTimeout(() => setSuccessMsg(null), 6000);
@@ -265,7 +265,7 @@ export default function CourseCoordinatorDashboard() {
         "admin"
       );
       setClasses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      setSuccessMsg(`Professor successfully assigned to class '${updated.name}'!`);
+      setSuccessMsg(`Professor successfully assigned to observation '${updated.name}'!`);
       setReassigningExam(null);
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch (err) {
@@ -308,7 +308,7 @@ export default function CourseCoordinatorDashboard() {
             </h1>
             <p className="text-slate-300 text-xs md:text-sm leading-relaxed">
               Welcome, <strong className="text-white">{profile?.fullName || "Course Coordinator"}</strong> ({profile?.email}). 
-              Oversee the faculty assigned to your department in the Admin Dashboard and manage proctored classes/examinations.
+              Oversee the faculty assigned to your department in the Admin Dashboard and manage proctored observations/examinations.
             </p>
           </div>
 
@@ -330,7 +330,7 @@ export default function CourseCoordinatorDashboard() {
               onClick={() => setActiveTab("create-class")}
               className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-lg shadow-blue-600/30 flex items-center gap-2 cursor-pointer"
             >
-              <span>+</span> Create Class
+              <span>+</span> Create Observation
             </button>
           </div>
         </div>
@@ -420,7 +420,7 @@ export default function CourseCoordinatorDashboard() {
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           }`}
         >
-          <span>📚</span> Department Classes &amp; Exams ({classes.length})
+          <span>📚</span> Department Observations &amp; Exams ({classes.length})
         </button>
 
         <button
@@ -431,7 +431,7 @@ export default function CourseCoordinatorDashboard() {
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           }`}
         >
-          <span>➕</span> Create Class / Exam
+          <span>➕</span> Create Observation / Exam
         </button>
       </div>
 
@@ -645,31 +645,31 @@ export default function CourseCoordinatorDashboard() {
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row justify-between items-center gap-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Department Classes &amp; Examinations</h2>
+              <h2 className="text-sm font-bold text-slate-900">Department Observations &amp; Examinations</h2>
               <p className="text-xs text-slate-500">
-                Manage all assessments and proctored classes configured for {departmentName}.
+                Manage all assessments and proctored observations configured for {departmentName}.
               </p>
             </div>
             <button
               onClick={() => setActiveTab("create-class")}
               className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
             >
-              <span>+</span> Create New Class
+              <span>+</span> Create New Observation
             </button>
           </div>
 
           {classes.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-3xl p-16 text-center text-slate-500 max-w-lg mx-auto">
-              <span className="text-4xl block mb-3">📖</span>
-              <h3 className="text-base font-bold text-slate-800">No classes created yet</h3>
+              <span className="text-4xl block mb-3">🔭</span>
+              <h3 className="text-base font-bold text-slate-800">No observations created yet</h3>
               <p className="text-xs text-slate-500 mt-1 mb-6">
-                Create your first proctored class or exam for <strong className="text-slate-700">{departmentName}</strong> with full exam management features.
+                Create your first proctored observation or exam for <strong className="text-slate-700">{departmentName}</strong> with full exam management features.
               </p>
               <button
                 onClick={() => setActiveTab("create-class")}
                 className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm inline-flex items-center gap-2 cursor-pointer"
               >
-                <span>+</span> Create First Class / Exam
+                <span>+</span> Create First Observation / Exam
               </button>
             </div>
           ) : (
@@ -740,7 +740,7 @@ export default function CourseCoordinatorDashboard() {
                               ⚠️ No Professor Assigned
                             </span>
                             <span className="text-[11px] text-amber-900 font-medium block">
-                              Assign professor to lead this class
+                              Assign professor to lead this observation
                             </span>
                           </div>
                           <div className="flex flex-col gap-1.5 shrink-0">
@@ -820,10 +820,10 @@ export default function CourseCoordinatorDashboard() {
                 <div className="flex items-start justify-between">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Assign Professor to Class
+                      Assign Professor to Observation
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Class: <strong className="text-slate-800">{reassigningExam.name}</strong>
+                      Observation: <strong className="text-slate-800">{reassigningExam.name}</strong>
                     </p>
                   </div>
                   <button
@@ -839,7 +839,7 @@ export default function CourseCoordinatorDashboard() {
                     <span>🏛️</span> Coordinator Assignment Protocol
                   </p>
                   <p className="text-[11px] text-blue-800 leading-relaxed">
-                    Course Coordinators assign the <strong>Professor</strong> to manage this class. The assigned professor will configure question sets and enroll/assign students. Coordinators do not assign students.
+                    Course Coordinators assign the <strong>Professor</strong> to manage this observation. The assigned professor will configure question sets and enroll/assign students. Coordinators do not assign students.
                   </p>
                 </div>
 
@@ -857,7 +857,7 @@ export default function CourseCoordinatorDashboard() {
                       <option value="">-- Choose a Professor from {departmentName} --</option>
                       {faculties.length > 0 && (
                         <option value="ALL_PROFESSORS" className="font-bold text-blue-700 bg-blue-50">
-                          👥 ★ Assign to ALL Department Faculty ({faculties.length} Professors - Unified Class)
+                          👥 ★ Assign to ALL Department Faculty ({faculties.length} Professors - Unified Observation)
                         </option>
                       )}
                       {faculties.map((f) => (
@@ -896,9 +896,9 @@ export default function CourseCoordinatorDashboard() {
         <div className="bg-white border border-slate-200 rounded-3xl p-6 md:p-8 shadow-xs max-w-3xl mx-auto space-y-6">
           <div className="border-b border-slate-200 pb-4 flex justify-between items-start">
             <div>
-              <h2 className="text-lg font-black text-slate-900">Create New Class</h2>
+              <h2 className="text-lg font-black text-slate-900">Create New Observation</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Configure a class for <strong className="text-slate-700">{departmentName}</strong> with infinite attempts and date duration. Assign the professor to lead it.
+                Configure an observation for <strong className="text-slate-700">{departmentName}</strong> with infinite attempts and date duration. Assign the professor to lead it.
               </p>
             </div>
             <button
@@ -912,7 +912,7 @@ export default function CourseCoordinatorDashboard() {
           {/* Key Feature Specification Box */}
           <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-slate-50 border border-blue-200/80 rounded-2xl p-4 text-xs text-slate-700 space-y-2 shadow-xs">
             <h4 className="font-bold text-blue-900 flex items-center gap-1.5 text-xs">
-              <span>📌</span> Course Coordinator Class Architecture:
+              <span>📌</span> Course Coordinator Observation Architecture:
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div className="bg-white/80 p-2.5 rounded-xl border border-blue-100 shadow-2xs">
@@ -951,11 +951,11 @@ export default function CourseCoordinatorDashboard() {
           <form onSubmit={handleCreateClass} className="space-y-6">
             {/* General Info */}
             <div className="space-y-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Class Information</h3>
+              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Observation Information</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Class Name *
+                    Observation Name *
                   </label>
                   <input
                     type="text"
@@ -1044,7 +1044,7 @@ export default function CourseCoordinatorDashboard() {
                     ))}
                   </select>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    The chosen professor will be granted full management access to this class to author questions and assign students.
+                    The chosen professor will be granted full management access to this observation to author questions and assign students.
                   </p>
                 </div>
 
@@ -1208,7 +1208,7 @@ export default function CourseCoordinatorDashboard() {
                 disabled={classSubmitting}
                 className="px-6 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition shadow-sm cursor-pointer disabled:opacity-50"
               >
-                {classSubmitting ? "Creating Class…" : "Create Class (Untimed, Infinite Attempts)"}
+                {classSubmitting ? "Creating Observation…" : "Create Observation (Untimed, Infinite Attempts)"}
               </button>
             </div>
           </form>

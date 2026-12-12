@@ -203,7 +203,7 @@ export default function ExamDetail() {
             <h1 className="text-2xl font-bold text-slate-900">{exam.name}</h1>
             {exam.isClass && (
               <span className="bg-indigo-100 text-indigo-800 text-xs px-2.5 py-0.5 rounded-full font-bold">
-                🏫 Class
+                🔭 Observation
               </span>
             )}
             {exam.assignedProfessorName && (
@@ -274,7 +274,7 @@ export default function ExamDetail() {
                     : "border border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
                 }`}
               >
-                <span>📊</span> {isProfessorUser ? "Student Report" : exam.isClass ? "Class Student Report" : "Exam Student Report"}
+                <span>📊</span> {isProfessorUser ? "Student Report" : exam.isClass ? "Observation Student Report" : "Exam Student Report"}
               </button>
             </>
           ) : (
@@ -435,7 +435,7 @@ export default function ExamDetail() {
         {[
           { id: "questions", label: "Questions" },
           { id: "settings", label: "Exam Settings & Timing" },
-          { id: "coordinator-report", label: exam.isClass ? "📊 Class Student Report" : "📊 Exam Student Report" },
+          { id: "coordinator-report", label: exam.isClass ? "📊 Observation Student Report" : "📊 Exam Student Report" },
           { id: "professor-report", label: isAdmin ? "📊 Section Faculty Report" : "📊 Student Report" },
           { id: "assign", label: "Assign Students" },
           { id: "results", label: "Results & Integrity" },

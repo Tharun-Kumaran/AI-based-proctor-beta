@@ -102,7 +102,7 @@ export default function ExamVerify() {
         }
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : "You are not assigned to this examination or class.");
+        setError(err instanceof Error ? err.message : "You are not assigned to this examination or observation.");
       });
   }, [examId]);
 
@@ -155,7 +155,7 @@ export default function ExamVerify() {
             </svg>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            {examMeta?.isClass ? "Class Access" : "Examination Access"}
+            {examMeta?.isClass ? "Observation Access" : "Examination Access"}
           </h1>
           <p className="text-slate-500 text-xs mt-1">
             {examMeta?.requirePasskey
@@ -172,7 +172,7 @@ export default function ExamVerify() {
               <span className={`px-2 py-0.5 rounded-full font-semibold text-[11px] ${
                 examMeta.isClass ? "bg-indigo-100 text-indigo-800" : examMeta.durationMinutes ? "bg-blue-100 text-blue-800" : "bg-indigo-100 text-indigo-800"
               }`}>
-                {examMeta.isClass ? "♾️ Untimed Class Assessment" : examMeta.durationMinutes ? `${examMeta.durationMinutes} mins` : "♾️ Untimed"}
+                {examMeta.isClass ? "♾️ Untimed Observation Assessment" : examMeta.durationMinutes ? `${examMeta.durationMinutes} mins` : "♾️ Untimed"}
               </span>
             </div>
             {examMeta.subject && (
@@ -310,7 +310,7 @@ export default function ExamVerify() {
             {submitting
               ? "Entering Session…"
               : examMeta?.isClass
-              ? "Continue to Class →"
+              ? "Continue to Observation →"
               : "Verify & Continue to Exam"}
           </button>
         </form>

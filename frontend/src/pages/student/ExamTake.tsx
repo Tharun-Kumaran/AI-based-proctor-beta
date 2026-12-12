@@ -3051,11 +3051,11 @@ export default function ExamTake() {
               {session?.isClass ? "💾" : "🚪"}
             </div>
             <h3 className="text-xl font-bold text-center text-slate-900">
-              {session?.isClass ? "Save & Exit Class Session?" : "Terminate Examination?"}
+              {session?.isClass ? "Save & Exit Observation Session?" : "Terminate Examination?"}
             </h3>
             <p className="text-sm text-slate-600 text-center leading-relaxed">
               {session?.isClass ? (
-                <>Your answers and coding progress will be <strong className="text-sky-700">safely saved</strong>. You can re-enter this class anytime to resume right where you left off.</>
+                <>Your answers and coding progress will be <strong className="text-sky-700">safely saved</strong>. You can re-enter this observation anytime to resume right where you left off.</>
               ) : (
                 <>Are you sure you want to terminate without submitting? Your session will be recorded as <strong className="text-amber-600">INCOMPLETE</strong>. You will be able to re-enter and take it later.</>
               )}
@@ -3064,7 +3064,7 @@ export default function ExamTake() {
               session?.isClass ? "bg-sky-50/80 border-sky-200 text-sky-950" : "bg-amber-50 border-amber-200 text-amber-900"
             }`}>
               <p className={`font-bold flex items-center gap-1 ${session?.isClass ? "text-sky-800" : "text-amber-800"}`}>
-                <span>{session?.isClass ? "ℹ️" : "💡"}</span> {session?.isClass ? "Class Progress Notice:" : "Examination Rule Notice:"}
+                <span>{session?.isClass ? "ℹ️" : "💡"}</span> {session?.isClass ? "Observation Progress Notice:" : "Examination Rule Notice:"}
               </p>
               {session?.isClass ? (
                 <>
@@ -3085,7 +3085,7 @@ export default function ExamTake() {
                 disabled={terminating}
                 className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
               >
-                Continue {session?.isClass ? "Class" : "Working"}
+                Continue {session?.isClass ? "Observation" : "Working"}
               </button>
               <button
                 type="button"
@@ -3101,7 +3101,7 @@ export default function ExamTake() {
                 <span>
                   {terminating
                     ? (session?.isClass ? "Saving Progress…" : "Terminating…")
-                    : (session?.isClass ? "Save & Exit Class" : "Yes, Terminate Session")}
+                    : (session?.isClass ? "Save & Exit Observation" : "Yes, Terminate Session")}
                 </span>
               </button>
             </div>
@@ -3247,7 +3247,7 @@ export default function ExamTake() {
             <span className="font-mono text-lg font-bold">{mm}:{ss}</span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold text-xs border border-indigo-400/30">
-              <span>♾️</span> Untimed Class Session
+              <span>♾️</span> Untimed Observation Session
             </span>
           )}
           <span className="text-sm text-slate-300 hidden sm:inline">{answeredCount} answered</span>
@@ -3258,7 +3258,7 @@ export default function ExamTake() {
               type="button"
               onClick={() => setShowTerminateConfirm(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-950/70 hover:bg-sky-900 border border-sky-400/50 text-sky-200 transition-colors shadow-xs cursor-pointer active:scale-98"
-              title="Save your current answers and exit. You can resume this class session later."
+              title="Save your current answers and exit. You can resume this observation session later."
             >
               <span>💾</span>
               <span>Save and Exit</span>
@@ -3599,7 +3599,7 @@ export default function ExamTake() {
                       title={allCompleted ? "All questions submitted! Finish and conclude session." : "Submit and finish session"}
                     >
                       <span>🏁</span>
-                      <span>{submitting ? "Finishing…" : session?.isClass ? "Submit Entire Class" : "Submit Entire Exam"}</span>
+                      <span>{submitting ? "Finishing…" : session?.isClass ? "Submit Entire Observation" : "Submit Entire Exam"}</span>
                     </button>
                   )}
 

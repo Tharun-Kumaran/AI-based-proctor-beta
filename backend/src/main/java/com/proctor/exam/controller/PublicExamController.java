@@ -259,14 +259,14 @@ public class PublicExamController {
             if (!isAssigned) {
                 throw new com.proctor.exam.exception.ApiException(
                         org.springframework.http.HttpStatus.FORBIDDEN,
-                        "You are not assigned to this " + (Boolean.TRUE.equals(exam.getIsClass()) ? "class" : "examination") + "."
+                        "You are not assigned to this " + (Boolean.TRUE.equals(exam.getIsClass()) ? "observation" : "examination") + "."
                 );
             }
         } else if (isAuthenticated && isProfessorOrFaculty(auth, auth.getName())) {
             if (!isExamAssignedOrCreatedByProf(exam, auth.getName())) {
                 throw new com.proctor.exam.exception.ApiException(
                         org.springframework.http.HttpStatus.FORBIDDEN,
-                        "Access denied: As a Professor / Faculty, you can only view and access examinations or classes assigned to or created by you."
+                        "Access denied: As a Professor / Faculty, you can only view and access examinations or observations assigned to or created by you."
                 );
             }
         }

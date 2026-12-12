@@ -73,7 +73,7 @@ export default function ExamAnalyticsSummaryCard({ examId, isClass }: Props) {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>${data.examName} - ${isClass ? "Live Class" : "Live Exam"} Participation & Analytics Report</title>
+  <title>${data.examName} - ${isClass ? "Live Observation" : "Live Exam"} Participation & Analytics Report</title>
   <style>
     @page {
       size: A4 portrait;
@@ -201,7 +201,7 @@ export default function ExamAnalyticsSummaryCard({ examId, isClass }: Props) {
   <div class="header">
     <div>
       <div class="title">Live Exam Participation & Analytics Report</div>
-      <div class="subtitle">Exam / Class: ${data.examName} (ID: ${data.examId})</div>
+      <div class="subtitle">Exam / Observation: ${data.examName} (ID: ${data.examId})</div>
       <div class="meta">Generated: ${new Date().toLocaleString()} &bull; AI Proctoring & Examination System</div>
     </div>
     <div style="text-align: right;">
@@ -297,7 +297,7 @@ export default function ExamAnalyticsSummaryCard({ examId, isClass }: Props) {
     printWindow.document.close();
   }
 
-  const cardTitle = isClass ? "Live Class Participation & Analytics" : "Live Exam Participation & Analytics";
+  const cardTitle = isClass ? "Live Observation Participation & Analytics" : "Live Exam Participation & Analytics";
 
   if (loading && !data) {
     return (

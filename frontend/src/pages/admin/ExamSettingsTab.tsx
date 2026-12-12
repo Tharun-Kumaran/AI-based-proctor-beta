@@ -37,7 +37,7 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
         </div>
         <h2 className="text-xl font-bold text-slate-900 mb-2">Exam Settings &amp; Timing Locked</h2>
         <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-          Settings for this assigned class are managed by your Course Coordinator.
+          Settings for this assigned observation are managed by your Course Coordinator.
           You can add questions and assign students in their respective tabs, or fully configure settings on exams that you create.
         </p>
         {onSwitchToQuestions && (
@@ -150,7 +150,7 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
       ws["!cols"] = [{ wch: 18 }, { wch: 28 }, { wch: 24 }, { wch: 22 }, { wch: 16 }, { wch: 12 }, { wch: 12 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, kind === "complete" ? "Complete" : "Incomplete");
-      const safeName = (exam.name || "Class").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const safeName = (exam.name || "Observation").replace(/[^a-zA-Z0-9_-]/g, "_");
       XLSX.writeFile(wb, `${safeName}_${kind}_students.xlsx`);
       setSaveSuccess(`Downloaded ${list.length} ${kind} student(s).`);
     } catch (err) {
@@ -262,11 +262,11 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
 
       {isClassPolicy && (
         <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-4 text-xs text-indigo-950 flex items-start gap-3">
-          <span className="text-xl">🏫</span>
+          <span className="text-xl">🔭</span>
           <div className="space-y-1">
-            <p className="font-bold text-indigo-900">Academic Class Policies Enforced</p>
+            <p className="font-bold text-indigo-900">Academic Observation Policies Enforced</p>
             <p className="text-indigo-800 leading-relaxed">
-              This class has <strong>infinite attempts</strong> and <strong>untimed sessions</strong> (no per-attempt countdown limit). Candidate access is active between the configured Start and End dates.
+              This observation has <strong>infinite attempts</strong> and <strong>untimed sessions</strong> (no per-attempt countdown limit). Candidate access is active between the configured Start and End dates.
             </p>
             {exam.assignedProfessorName && (
               <p className="text-indigo-950 font-semibold pt-0.5">
@@ -281,9 +281,9 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
         <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs text-amber-950 flex items-start gap-3 shadow-xs">
           <span className="text-xl">🔒</span>
           <div className="space-y-1">
-            <p className="font-bold text-amber-900">Class Settings Locked by Course Coordinator</p>
+            <p className="font-bold text-amber-900">Observation Settings Locked by Course Coordinator</p>
             <p className="text-amber-850 leading-relaxed">
-              As an assigned Professor, you cannot modify class settings (dates, duration, passing marks, or proctoring parameters). You can add new questions and assign students in their respective tabs.
+              As an assigned Professor, you cannot modify observation settings (dates, duration, passing marks, or proctoring parameters). You can add new questions and assign students in their respective tabs.
             </p>
           </div>
         </div>
@@ -711,7 +711,7 @@ export default function ExamSettingsTab({ exam, onUpdated, onSwitchToQuestions }
           {isClassSettingsLocked ? (
             <div className="w-full flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
               <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
-                <span>🔒</span> Read-Only Mode: Class settings can only be altered by the Course Coordinator
+                <span>🔒</span> Read-Only Mode: Observation settings can only be altered by the Course Coordinator
               </span>
               {onSwitchToQuestions && (
                 <button

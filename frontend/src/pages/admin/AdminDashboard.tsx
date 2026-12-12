@@ -902,7 +902,7 @@ export default function AdminDashboard() {
                           <span>{e.name}</span>
                           {e.isClass && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                              🏫 Class
+                              🔭 Observation
                             </span>
                           )}
                         </div>

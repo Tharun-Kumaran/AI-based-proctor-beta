@@ -207,7 +207,7 @@ export default function ExamTake() {
           try {
             sessionStorage.setItem(`locked_coding_${res.attemptId}`, JSON.stringify(completedIds));
             sessionStorage.setItem(`passed_coding_${res.attemptId}`, JSON.stringify(initialPassed));
-          } catch {}
+          } catch { }
 
           // Advance to the first unanswered/incomplete question so student never has to start from Question 1 if already completed
           if (res.questions && res.questions.length > 0) {
@@ -257,15 +257,15 @@ export default function ExamTake() {
     if (webcamStreamRef.current) {
       if (videoRef.current && videoRef.current.srcObject !== webcamStreamRef.current) {
         videoRef.current.srcObject = webcamStreamRef.current;
-        videoRef.current.play().catch(() => {});
+        videoRef.current.play().catch(() => { });
       }
       if (pipVideoRef.current && pipVideoRef.current.srcObject !== webcamStreamRef.current) {
         pipVideoRef.current.srcObject = webcamStreamRef.current;
-        pipVideoRef.current.play().catch(() => {});
+        pipVideoRef.current.play().catch(() => { });
       }
       if (bgVideoRef.current && bgVideoRef.current.srcObject !== webcamStreamRef.current) {
         bgVideoRef.current.srcObject = webcamStreamRef.current;
-        bgVideoRef.current.play().catch(() => {});
+        bgVideoRef.current.play().catch(() => { });
       }
     }
   }, [screenGatePassed, cameraMinimized]);
@@ -292,7 +292,7 @@ export default function ExamTake() {
       bgVideoRef.current.srcObject = null;
     }
     if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current.close().catch(() => { });
       audioContextRef.current = null;
     }
   }, []);
@@ -311,7 +311,7 @@ export default function ExamTake() {
       stopAllMediaStreams();
       // Exit fullscreen cleanly before navigating away
       if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+        await document.exitFullscreen().catch(() => { });
       }
 
       let result: any = null;
@@ -324,9 +324,12 @@ export default function ExamTake() {
           status: "COMPLETED",
           endTime: new Date().toISOString(),
           totalQuestions: session.questions?.length ?? 0,
-          answeredQuestions:
-            Object.values(answers).filter((v) => v !== undefined).length +
-            Array.from(lockedCodingQuestions).length,
+          answeredQuestions: (session.questions || []).filter((qq) => {
+            const isCoding = String(qq.questionType || "").trim().toUpperCase() === "CODING";
+            return isCoding
+              ? lockedCodingQuestions.has(qq.questionId)
+              : answers[qq.questionId] !== undefined;
+          }).length,
           submitReason: reasonStr || "Examination session concluded.",
         };
       }
@@ -338,7 +341,7 @@ export default function ExamTake() {
     } catch (e) {
       stopAllMediaStreams();
       if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+        await document.exitFullscreen().catch(() => { });
       }
       sessionStorage.setItem(
         `exam_result_${examId}`,
@@ -347,9 +350,12 @@ export default function ExamTake() {
           status: "COMPLETED",
           endTime: new Date().toISOString(),
           totalQuestions: session.questions?.length ?? 0,
-          answeredQuestions:
-            Object.values(answers).filter((v) => v !== undefined).length +
-            Array.from(lockedCodingQuestions).length,
+          answeredQuestions: (session.questions || []).filter((qq) => {
+            const isCoding = String(qq.questionType || "").trim().toUpperCase() === "CODING";
+            return isCoding
+              ? lockedCodingQuestions.has(qq.questionId)
+              : answers[qq.questionId] !== undefined;
+          }).length,
           submitReason: reasonStr || "Examination concluded.",
         })
       );
@@ -368,7 +374,7 @@ export default function ExamTake() {
       await flushNow();
       stopAllMediaStreams();
       if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+        await document.exitFullscreen().catch(() => { });
       }
       await api.post(`/api/student/attempts/${session.attemptId}/terminate`, {}, "student");
     } catch (e) {
@@ -376,7 +382,7 @@ export default function ExamTake() {
     } finally {
       stopAllMediaStreams();
       if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+        await document.exitFullscreen().catch(() => { });
       }
       navigate("/", { replace: true });
     }
@@ -591,10 +597,10 @@ export default function ExamTake() {
               : false,
             audio: micRequired
               ? {
-                  echoCancellation: true,
-                  noiseSuppression: false,
-                  autoGainControl: true,
-                }
+                echoCancellation: true,
+                noiseSuppression: false,
+                autoGainControl: true,
+              }
               : false,
           });
         } catch (mediaErr: any) {
@@ -628,7 +634,7 @@ export default function ExamTake() {
             if (AudioCtx) {
               const ctx = new AudioCtx();
               if (ctx.state === "suspended") {
-                await ctx.resume().catch(() => {});
+                await ctx.resume().catch(() => { });
               }
               audioContextRef.current = ctx;
             }
@@ -639,11 +645,11 @@ export default function ExamTake() {
 
         if (videoRef.current) {
           videoRef.current.srcObject = userMedia;
-          videoRef.current.play().catch(() => {});
+          videoRef.current.play().catch(() => { });
         }
         if (bgVideoRef.current) {
           bgVideoRef.current.srcObject = userMedia;
-          bgVideoRef.current.play().catch(() => {});
+          bgVideoRef.current.play().catch(() => { });
         }
 
         if (webcamRequired) {
@@ -861,11 +867,11 @@ export default function ExamTake() {
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
+        videoRef.current.play().catch(() => { });
       }
       if (bgVideoRef.current) {
         bgVideoRef.current.srcObject = stream;
-        bgVideoRef.current.play().catch(() => {});
+        bgVideoRef.current.play().catch(() => { });
       }
 
       if (webcamRequired) {
@@ -922,9 +928,9 @@ export default function ExamTake() {
     } catch (err: any) {
       setPermissionError(
         err?.message ||
-          (session?.locationRequired
-            ? "Failed to restore permissions. Please enable Camera, Microphone, and Location in your browser address bar."
-            : "Failed to restore permissions. Please enable Camera and Microphone in your browser address bar.")
+        (session?.locationRequired
+          ? "Failed to restore permissions. Please enable Camera, Microphone, and Location in your browser address bar."
+          : "Failed to restore permissions. Please enable Camera and Microphone in your browser address bar.")
       );
     } finally {
       setReacquiringPermissions(false);
@@ -1112,12 +1118,12 @@ export default function ExamTake() {
               dir === "UP"
                 ? "LOOKING_UP"
                 : dir === "DOWN"
-                ? "LOOKING_DOWN"
-                : dir === "LEFT"
-                ? "LOOKING_LEFT"
-                : dir === "RIGHT"
-                ? "LOOKING_RIGHT"
-                : "LOOKING_AWAY";
+                  ? "LOOKING_DOWN"
+                  : dir === "LEFT"
+                    ? "LOOKING_LEFT"
+                    : dir === "RIGHT"
+                      ? "LOOKING_RIGHT"
+                      : "LOOKING_AWAY";
             logEvent(eventType, Math.round(elapsedMs / 1000), {
               direction: dir,
               reason: `Candidate looking ${dir.toLowerCase()} away from exam screen (Edge CV)`,
@@ -1269,15 +1275,15 @@ export default function ExamTake() {
                 setAiAnalysis((prev) =>
                   prev
                     ? {
-                        ...prev,
-                        objectDetected: Boolean(prev.objectDetected || res.objectDetected),
-                        phoneDetected: Boolean(prev.phoneDetected || res.phoneDetected),
-                        detectedObjects:
-                          res.detectedObjects && res.detectedObjects.length > 0
-                            ? res.detectedObjects
-                            : prev.detectedObjects,
-                        events: res.events,
-                      }
+                      ...prev,
+                      objectDetected: Boolean(prev.objectDetected || res.objectDetected),
+                      phoneDetected: Boolean(prev.phoneDetected || res.phoneDetected),
+                      detectedObjects:
+                        res.detectedObjects && res.detectedObjects.length > 0
+                          ? res.detectedObjects
+                          : prev.detectedObjects,
+                      events: res.events,
+                    }
                     : res
                 );
               }
@@ -1519,7 +1525,7 @@ export default function ExamTake() {
         };
         pStatus.addEventListener("change", handler);
         permissionCleanups.push(() => pStatus.removeEventListener("change", handler));
-      } catch {}
+      } catch { }
     };
 
     if (session?.webcamRequired ?? true) watchPerm("camera" as any, "webcam");
@@ -1623,9 +1629,9 @@ export default function ExamTake() {
   const speechState = useSpeechDetector({
     enabled: Boolean(
       session &&
-        screenGatePassed &&
-        !submittedRef.current &&
-        (session.microphoneRequired ?? true)
+      screenGatePassed &&
+      !submittedRef.current &&
+      (session.microphoneRequired ?? true)
     ),
     existingStream: activeMediaStream,
     onSpeechDetected: handleSpeechInfraction,
@@ -1898,9 +1904,9 @@ export default function ExamTake() {
           if ("keyboard" in navigator && (navigator as any).keyboard?.lock) {
             (navigator as any).keyboard.lock([
               "Escape", "F11", "AltLeft", "AltRight", "Tab", "MetaLeft", "MetaRight", "ControlLeft", "ControlRight"
-            ]).catch(() => {});
+            ]).catch(() => { });
           }
-        } catch {}
+        } catch { }
         checkScreenIntegrityRef.current();
       }
     }
@@ -2029,10 +2035,10 @@ export default function ExamTake() {
           setSession((prev) =>
             prev
               ? {
-                  ...prev,
-                  durationMinutes: syncRes.durationMinutes ?? prev.durationMinutes,
-                  maxWarnings: syncRes.maxWarnings ?? prev.maxWarnings,
-                }
+                ...prev,
+                durationMinutes: syncRes.durationMinutes ?? prev.durationMinutes,
+                maxWarnings: syncRes.maxWarnings ?? prev.maxWarnings,
+              }
               : prev
           );
         }
@@ -2084,9 +2090,9 @@ export default function ExamTake() {
             "Escape",
             "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ControlLeft", "ControlRight",
             "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"
-          ]).catch(() => {});
+          ]).catch(() => { });
         }
-      } catch {}
+      } catch { }
 
       const blockCodingRestrictedKeys = (e: KeyboardEvent) => {
         // ALWAYS allow backslash (\) and pipe (|) for coding operators (e.g. ||, |, \n, \t)
@@ -2103,12 +2109,12 @@ export default function ExamTake() {
 
         const isWindowsKey =
           (e.key === "Meta" ||
-           e.key === "OS" ||
-           e.metaKey ||
-           e.code === "MetaLeft" ||
-           e.code === "MetaRight" ||
-           e.code === "OSLeft" ||
-           e.code === "OSRight") &&
+            e.key === "OS" ||
+            e.metaKey ||
+            e.code === "MetaLeft" ||
+            e.code === "MetaRight" ||
+            e.code === "OSLeft" ||
+            e.code === "OSRight") &&
           e.key !== "\\" && e.key !== "|";
 
         const isCtrlKey =
@@ -2142,8 +2148,8 @@ export default function ExamTake() {
         const isInsideEditable = Boolean(
           targetElement &&
           (targetElement.tagName === "TEXTAREA" ||
-           targetElement.tagName === "INPUT" ||
-           targetElement.isContentEditable)
+            targetElement.tagName === "INPUT" ||
+            targetElement.isContentEditable)
         );
 
         if (isTabKey && isInsideEditable) {
@@ -2186,7 +2192,7 @@ export default function ExamTake() {
           if ("keyboard" in navigator && (navigator as any).keyboard?.unlock) {
             (navigator as any).keyboard.unlock();
           }
-        } catch {}
+        } catch { }
       };
     }
 
@@ -2194,10 +2200,10 @@ export default function ExamTake() {
     try {
       if ("keyboard" in navigator && (navigator as any).keyboard?.lock) {
         (navigator as any).keyboard.lock(["Escape"]).catch(() => {
-          (navigator as any).keyboard.lock().catch(() => {});
+          (navigator as any).keyboard.lock().catch(() => { });
         });
       }
-    } catch {}
+    } catch { }
 
     const blockMcqKeyboard = (e: KeyboardEvent) => {
       // Disallow all physical key events: Windows key (Meta), Function keys (F1-F12), Alt, Ctrl, Tab, Escape, etc.
@@ -2225,7 +2231,7 @@ export default function ExamTake() {
         if ("keyboard" in navigator && (navigator as any).keyboard?.unlock) {
           (navigator as any).keyboard.unlock();
         }
-      } catch {}
+      } catch { }
     };
   }, [session, q, logEvent]);
 
@@ -2272,7 +2278,7 @@ export default function ExamTake() {
           if (session?.attemptId) {
             sessionStorage.setItem(`locked_coding_${session.attemptId}`, JSON.stringify(Array.from(next)));
           }
-        } catch {}
+        } catch { }
         return next;
       });
 
@@ -2299,7 +2305,7 @@ export default function ExamTake() {
         `/api/student/attempts/${session.attemptId}/answers`,
         { questionId, codeSubmission: code, codeLanguage: language, isFinalized: false },
         "student"
-      ).catch(() => {});
+      ).catch(() => { });
     }
   }
 
@@ -2318,7 +2324,7 @@ export default function ExamTake() {
           if (session?.attemptId) {
             sessionStorage.setItem(`passed_coding_${session.attemptId}`, JSON.stringify(next));
           }
-        } catch {}
+        } catch { }
         return next;
       });
       if (session?.attemptId) {
@@ -2326,7 +2332,7 @@ export default function ExamTake() {
           `/api/student/attempts/${session.attemptId}/answers`,
           { questionId, codeSubmission: code, codeLanguage: language, isFinalized: false },
           "student"
-        ).catch(() => {});
+        ).catch(() => { });
       }
     }
     return res;
@@ -2512,8 +2518,8 @@ export default function ExamTake() {
               {permissionMissing.type === "webcam"
                 ? "Camera Access Revoked / Disconnected"
                 : permissionMissing.type === "microphone"
-                ? "Microphone Access Revoked / Disconnected"
-                : "Location Access Revoked / Disconnected"}
+                  ? "Microphone Access Revoked / Disconnected"
+                  : "Location Access Revoked / Disconnected"}
             </h2>
             <p className="text-slate-300 text-sm leading-relaxed">
               Examination integrity requires continuous, uninterrupted access to your{" "}
@@ -2563,16 +2569,14 @@ export default function ExamTake() {
         style={{ background: "rgba(15, 23, 42, 0.98)" }}
       >
         <div
-          className={`bg-slate-900 border-2 rounded-2xl max-w-md w-full p-8 text-center shadow-2xl text-white space-y-4 ${
-            isViolationTermination ? "border-red-500" : "border-indigo-500/60"
-          }`}
+          className={`bg-slate-900 border-2 rounded-2xl max-w-md w-full p-8 text-center shadow-2xl text-white space-y-4 ${isViolationTermination ? "border-red-500" : "border-indigo-500/60"
+            }`}
         >
           <div
-            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto text-3xl border animate-pulse ${
-              isViolationTermination
-                ? "bg-red-500/20 text-red-400 border-red-500/40"
-                : "bg-indigo-500/20 text-indigo-400 border-indigo-500/40"
-            }`}
+            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto text-3xl border animate-pulse ${isViolationTermination
+              ? "bg-red-500/20 text-red-400 border-red-500/40"
+              : "bg-indigo-500/20 text-indigo-400 border-indigo-500/40"
+              }`}
           >
             {isViolationTermination ? "🚨" : "⏳"}
           </div>
@@ -2593,9 +2597,12 @@ export default function ExamTake() {
     );
   }
 
-  const answeredCount =
-    Object.values(answers).filter((v) => v !== undefined).length +
-    Array.from(lockedCodingQuestions).length;
+  const answeredCount = questions.filter((qq) => {
+    const isCoding = String(qq.questionType || "").trim().toUpperCase() === "CODING";
+    return isCoding
+      ? lockedCodingQuestions.has(qq.questionId)
+      : answers[qq.questionId] !== undefined;
+  }).length;
   const mm = remainingSeconds !== null ? String(Math.floor(remainingSeconds / 60)).padStart(2, "0") : "00";
   const ss = remainingSeconds !== null ? String(remainingSeconds % 60).padStart(2, "0") : "00";
 
@@ -2603,10 +2610,10 @@ export default function ExamTake() {
     warningStrikes >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
       ? "bg-red-600 text-white border-red-700 font-bold"
       : warningStrikes >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
-      ? "bg-orange-500 text-white border-orange-600 font-bold"
-      : warningStrikes === 1
-      ? "bg-amber-500 text-slate-950 border-amber-600 font-semibold"
-      : "bg-amber-100 text-amber-900 border-amber-200 font-medium";
+        ? "bg-orange-500 text-white border-orange-600 font-bold"
+        : warningStrikes === 1
+          ? "bg-amber-500 text-slate-950 border-amber-600 font-semibold"
+          : "bg-amber-100 text-amber-900 border-amber-200 font-medium";
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -2670,11 +2677,10 @@ export default function ExamTake() {
                     console.warn("Fullscreen request error:", e);
                   }
                 }}
-                className={`w-full text-white font-bold py-3.5 px-6 rounded-xl transition shadow-lg text-sm ${
-                  fullscreenLockout > 0
-                    ? "bg-slate-700 cursor-not-allowed opacity-75"
-                    : "bg-blue-600 hover:bg-blue-500 active:bg-blue-700 cursor-pointer"
-                }`}
+                className={`w-full text-white font-bold py-3.5 px-6 rounded-xl transition shadow-lg text-sm ${fullscreenLockout > 0
+                  ? "bg-slate-700 cursor-not-allowed opacity-75"
+                  : "bg-blue-600 hover:bg-blue-500 active:bg-blue-700 cursor-pointer"
+                  }`}
               >
                 {fullscreenLockout > 0
                   ? `🔒 Locked: Wait ${fullscreenLockout}s to re-enter fullscreen`
@@ -2710,7 +2716,7 @@ export default function ExamTake() {
                   if (document.documentElement.requestFullscreen) {
                     await document.documentElement.requestFullscreen();
                   }
-                } catch {}
+                } catch { }
                 checkScreenIntegrity();
               }}
               className="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold py-3.5 px-6 rounded-xl transition shadow-lg cursor-pointer text-sm"
@@ -2754,11 +2760,10 @@ export default function ExamTake() {
                 window.focus();
                 setIsWindowBlurred(false);
               }}
-              className={`w-full text-white font-bold py-3 px-6 rounded-xl transition shadow-lg text-sm ${
-                defocusLockout > 0
-                  ? "bg-slate-700 cursor-not-allowed opacity-75"
-                  : "bg-rose-600 hover:bg-rose-500 active:bg-rose-700 cursor-pointer"
-              }`}
+              className={`w-full text-white font-bold py-3 px-6 rounded-xl transition shadow-lg text-sm ${defocusLockout > 0
+                ? "bg-slate-700 cursor-not-allowed opacity-75"
+                : "bg-rose-600 hover:bg-rose-500 active:bg-rose-700 cursor-pointer"
+                }`}
             >
               {defocusLockout > 0
                 ? `🔒 Locked: Resume available in ${defocusLockout}s...`
@@ -2772,35 +2777,32 @@ export default function ExamTake() {
       {activeWarningModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
           <div
-            className={`bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 sm:p-8 border-4 text-center ${
-              activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
-                ? "border-red-600 shadow-red-500/30"
-                : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
+            className={`bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 sm:p-8 border-4 text-center ${activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
+              ? "border-red-600 shadow-red-500/30"
+              : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
                 ? "border-orange-500 shadow-orange-500/30"
                 : "border-amber-500 shadow-amber-500/30"
-            }`}
+              }`}
           >
             {/* Strike indicator badge */}
             <div className="flex flex-col items-center mb-4">
               <div
-                className={`w-16 h-16 rounded-full flex items-center justify-center text-3xl mb-3 shadow-inner ${
-                  activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
-                    ? "bg-red-100 text-red-600 border-2 border-red-300 animate-bounce"
-                    : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
+                className={`w-16 h-16 rounded-full flex items-center justify-center text-3xl mb-3 shadow-inner ${activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
+                  ? "bg-red-100 text-red-600 border-2 border-red-300 animate-bounce"
+                  : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
                     ? "bg-orange-100 text-orange-600 border-2 border-orange-300"
                     : "bg-amber-100 text-amber-600 border-2 border-amber-300"
-                }`}
+                  }`}
               >
                 {activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) ? "⛔" : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1 ? "🚨" : "⚠️"}
               </div>
               <span
-                className={`inline-block px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                  activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
-                    ? "bg-red-600 text-white"
-                    : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
+                className={`inline-block px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
+                  ? "bg-red-600 text-white"
+                  : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
                     ? "bg-orange-600 text-white"
                     : "bg-amber-500 text-white"
-                }`}
+                  }`}
               >
                 Strike {activeWarningModal.strike} of {session?.maxWarnings ?? (session?.isClass ? 10 : 3)}
               </span>
@@ -2810,8 +2812,8 @@ export default function ExamTake() {
               {activeWarningModal.strike >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3))
                 ? `Examination Terminated: Strike ${session?.maxWarnings ?? (session?.isClass ? 10 : 3)} Reached`
                 : activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
-                ? `FINAL WARNING: Strike ${activeWarningModal.strike} Issued`
-                : "Proctoring Warning: Strike 1 Issued"}
+                  ? `FINAL WARNING: Strike ${activeWarningModal.strike} Issued`
+                  : "Proctoring Warning: Strike 1 Issued"}
             </h3>
 
             <div className="bg-slate-100 border border-slate-200 rounded-xl p-3.5 mb-4 text-left">
@@ -2835,11 +2837,10 @@ export default function ExamTake() {
                 </p>
                 <button
                   onClick={() => setActiveWarningModal(null)}
-                  className={`w-full py-3 px-6 rounded-xl font-bold text-white text-base shadow-lg transition-transform active:scale-98 cursor-pointer ${
-                    activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
-                      ? "bg-orange-600 hover:bg-orange-700 shadow-orange-500/25"
-                      : "bg-amber-600 hover:bg-amber-700 shadow-amber-500/25"
-                  }`}
+                  className={`w-full py-3 px-6 rounded-xl font-bold text-white text-base shadow-lg transition-transform active:scale-98 cursor-pointer ${activeWarningModal.strike === (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
+                    ? "bg-orange-600 hover:bg-orange-700 shadow-orange-500/25"
+                    : "bg-amber-600 hover:bg-amber-700 shadow-amber-500/25"
+                    }`}
                 >
                   I Understand &amp; Resume Exam
                 </button>
@@ -2886,12 +2887,12 @@ export default function ExamTake() {
                   {gazeWarningPopup.direction === "UP"
                     ? "⬆️"
                     : gazeWarningPopup.direction === "DOWN"
-                    ? "⬇️"
-                    : gazeWarningPopup.direction === "LEFT"
-                    ? "⬅️"
-                    : gazeWarningPopup.direction === "RIGHT"
-                    ? "➡️"
-                    : "👁️"}
+                      ? "⬇️"
+                      : gazeWarningPopup.direction === "LEFT"
+                        ? "⬅️"
+                        : gazeWarningPopup.direction === "RIGHT"
+                          ? "➡️"
+                          : "👁️"}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -2938,30 +2939,27 @@ export default function ExamTake() {
         {voiceWarningPopup && (
           <div className="pointer-events-auto w-full animate-in slide-in-from-top-4 slide-in-from-right-4 fade-in duration-200 shadow-2xl">
             <div
-              className={`bg-slate-900/95 backdrop-blur-md border-2 rounded-2xl p-4 sm:p-5 text-white ${
-                voiceWarningPopup.stage === 2
-                  ? "border-amber-400 shadow-[0_10px_35px_rgba(245,158,11,0.25)]"
-                  : "border-sky-400 shadow-[0_10px_35px_rgba(56,189,248,0.25)]"
-              }`}
+              className={`bg-slate-900/95 backdrop-blur-md border-2 rounded-2xl p-4 sm:p-5 text-white ${voiceWarningPopup.stage === 2
+                ? "border-amber-400 shadow-[0_10px_35px_rgba(245,158,11,0.25)]"
+                : "border-sky-400 shadow-[0_10px_35px_rgba(56,189,248,0.25)]"
+                }`}
             >
               <div className="flex items-start gap-3.5">
                 <div
-                  className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 shadow-inner ring-2 animate-pulse ${
-                    voiceWarningPopup.stage === 2
-                      ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 ring-amber-400/30"
-                      : "bg-sky-500/20 text-sky-400 border border-sky-500/40 ring-sky-400/30"
-                  }`}
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 shadow-inner ring-2 animate-pulse ${voiceWarningPopup.stage === 2
+                    ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 ring-amber-400/30"
+                    : "bg-sky-500/20 text-sky-400 border border-sky-500/40 ring-sky-400/30"
+                    }`}
                 >
                   {voiceWarningPopup.stage === 2 ? "⚠️" : "🎙️"}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider font-mono shadow-sm ${
-                        voiceWarningPopup.stage === 2
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-sky-600 text-white"
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider font-mono shadow-sm ${voiceWarningPopup.stage === 2
+                        ? "bg-amber-500 text-slate-950"
+                        : "bg-sky-600 text-white"
+                        }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-current animate-ping" />
                       {voiceWarningPopup.stage === 2 ? "Second Warning (Advisory)" : "First Warning (Advisory)"}
@@ -2975,9 +2973,8 @@ export default function ExamTake() {
                     </button>
                   </div>
                   <h4
-                    className={`text-sm font-extrabold leading-snug ${
-                      voiceWarningPopup.stage === 2 ? "text-amber-300" : "text-sky-300"
-                    }`}
+                    className={`text-sm font-extrabold leading-snug ${voiceWarningPopup.stage === 2 ? "text-amber-300" : "text-sky-300"
+                      }`}
                   >
                     {voiceWarningPopup.stage === 2 ? "Repeated Speech Detected!" : "Human Speech Detected!"}
                   </h4>
@@ -2990,11 +2987,10 @@ export default function ExamTake() {
                     </span>
                     <button
                       onClick={() => setVoiceWarningPopup(null)}
-                      className={`text-xs font-black py-1 px-3 rounded-lg shadow-md cursor-pointer transition-transform active:scale-95 ${
-                        voiceWarningPopup.stage === 2
-                          ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
-                          : "bg-sky-600 hover:bg-sky-500 text-white"
-                      }`}
+                      className={`text-xs font-black py-1 px-3 rounded-lg shadow-md cursor-pointer transition-transform active:scale-95 ${voiceWarningPopup.stage === 2
+                        ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
+                        : "bg-sky-600 hover:bg-sky-500 text-white"
+                        }`}
                     >
                       I Understand
                     </button>
@@ -3041,9 +3037,8 @@ export default function ExamTake() {
       {showTerminateConfirm && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 border border-slate-200">
-            <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto text-2xl font-bold shadow-inner ${
-              session?.isClass ? "bg-sky-100 text-sky-600" : "bg-rose-100 text-rose-600"
-            }`}>
+            <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto text-2xl font-bold shadow-inner ${session?.isClass ? "bg-sky-100 text-sky-600" : "bg-rose-100 text-rose-600"
+              }`}>
               {session?.isClass ? "💾" : "🚪"}
             </div>
             <h3 className="text-xl font-bold text-center text-slate-900">
@@ -3056,9 +3051,8 @@ export default function ExamTake() {
                 <>Are you sure you want to terminate without submitting? Your session will be recorded as <strong className="text-amber-600">INCOMPLETE</strong>. You will be able to re-enter and take it later.</>
               )}
             </p>
-            <div className={`rounded-xl p-3 text-xs space-y-1 border ${
-              session?.isClass ? "bg-sky-50/80 border-sky-200 text-sky-950" : "bg-amber-50 border-amber-200 text-amber-900"
-            }`}>
+            <div className={`rounded-xl p-3 text-xs space-y-1 border ${session?.isClass ? "bg-sky-50/80 border-sky-200 text-sky-950" : "bg-amber-50 border-amber-200 text-amber-900"
+              }`}>
               <p className={`font-bold flex items-center gap-1 ${session?.isClass ? "text-sky-800" : "text-amber-800"}`}>
                 <span>{session?.isClass ? "ℹ️" : "💡"}</span> {session?.isClass ? "Observation Progress Notice:" : "Examination Rule Notice:"}
               </p>
@@ -3087,11 +3081,10 @@ export default function ExamTake() {
                 type="button"
                 onClick={handleTerminate}
                 disabled={terminating}
-                className={`px-4 py-2.5 text-xs font-bold text-white rounded-lg transition shadow-sm cursor-pointer flex items-center gap-1.5 ${
-                  session?.isClass
-                    ? "bg-sky-600 hover:bg-sky-500 active:bg-sky-700"
-                    : "bg-rose-600 hover:bg-rose-700 active:bg-rose-800"
-                }`}
+                className={`px-4 py-2.5 text-xs font-bold text-white rounded-lg transition shadow-sm cursor-pointer flex items-center gap-1.5 ${session?.isClass
+                  ? "bg-sky-600 hover:bg-sky-500 active:bg-sky-700"
+                  : "bg-rose-600 hover:bg-rose-700 active:bg-rose-800"
+                  }`}
               >
                 <span>{session?.isClass ? "💾" : "🚪"}</span>
                 <span>
@@ -3136,25 +3129,23 @@ export default function ExamTake() {
 
           {/* Explicit 3-Strike Warning Counter Badge */}
           <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all ${
-              warningStrikes === 0
-                ? "bg-slate-800 text-slate-300 border-slate-700"
-                : warningStrikes === 1
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-all ${warningStrikes === 0
+              ? "bg-slate-800 text-slate-300 border-slate-700"
+              : warningStrikes === 1
                 ? "bg-amber-500/20 text-amber-300 border-amber-500/60"
                 : warningStrikes >= (session?.maxWarnings ?? (session?.isClass ? 10 : 3)) - 1
-                ? "bg-orange-500/30 text-orange-300 border-orange-500 animate-pulse"
-                : "bg-red-500/40 text-red-200 border-red-500 animate-bounce"
-            }`}
+                  ? "bg-orange-500/30 text-orange-300 border-orange-500 animate-pulse"
+                  : "bg-red-500/40 text-red-200 border-red-500 animate-bounce"
+              }`}
           >
             <span>⚠️ Warnings:</span>
             <span
-              className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-black ${
-                warningStrikes === 0
-                  ? "bg-slate-700 text-slate-200"
-                  : warningStrikes === 1
+              className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-black ${warningStrikes === 0
+                ? "bg-slate-700 text-slate-200"
+                : warningStrikes === 1
                   ? "bg-amber-500 text-slate-950"
                   : "bg-red-600 text-white"
-              }`}
+                }`}
             >
               {warningStrikes} / {session?.maxWarnings ?? (session?.isClass ? 10 : 3)}
             </span>
@@ -3163,27 +3154,24 @@ export default function ExamTake() {
           <div className="hidden sm:flex items-center gap-3 text-xs bg-slate-800 px-3 py-1 rounded-full border border-slate-700">
             <span className="flex items-center gap-1.5" title={`Webcam: ${webcamStatus}`}>
               <span
-                className={`w-2 h-2 rounded-full ${
-                  webcamStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                }`}
+                className={`w-2 h-2 rounded-full ${webcamStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                  }`}
               />
               Camera
             </span>
             <span className="text-slate-600">|</span>
             <span className="flex items-center gap-1.5" title={`Mic: ${micStatus}`}>
               <span
-                className={`w-2 h-2 rounded-full ${
-                  micStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                }`}
+                className={`w-2 h-2 rounded-full ${micStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                  }`}
               />
               Mic
             </span>
             <span className="text-slate-600">|</span>
             <span className="flex items-center gap-1.5" title={`Screen: ${screenStatus}`}>
               <span
-                className={`w-2 h-2 rounded-full ${
-                  screenStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                }`}
+                className={`w-2 h-2 rounded-full ${screenStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                  }`}
               />
               Screen
             </span>
@@ -3192,9 +3180,8 @@ export default function ExamTake() {
                 <span className="text-slate-600">|</span>
                 <span className="flex items-center gap-1.5" title={`Location: ${locationStatus}`}>
                   <span
-                    className={`w-2 h-2 rounded-full ${
-                      locationStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                    }`}
+                    className={`w-2 h-2 rounded-full ${locationStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                      }`}
                   />
                   Location
                 </span>
@@ -3206,31 +3193,29 @@ export default function ExamTake() {
           {aiAnalysis && (
             <div className="hidden md:flex items-center gap-2.5 text-xs bg-slate-800 px-3 py-1 rounded-full border border-slate-700">
               <span
-                className={`flex items-center gap-1 font-medium ${
-                  aiAnalysis.cameraCovered
-                    ? "text-rose-400 font-bold animate-pulse"
-                    : aiAnalysis.faceDetected && aiAnalysis.faceCount === 1
+                className={`flex items-center gap-1 font-medium ${aiAnalysis.cameraCovered
+                  ? "text-rose-400 font-bold animate-pulse"
+                  : aiAnalysis.faceDetected && aiAnalysis.faceCount === 1
                     ? "text-emerald-400"
                     : "text-amber-400"
-                }`}
+                  }`}
               >
                 {aiAnalysis.cameraCovered
                   ? "🚨 Camera Covered"
                   : aiAnalysis.faceDetected
-                  ? aiAnalysis.faceCount > 1
-                    ? `👥 ${aiAnalysis.faceCount} Faces`
-                    : `👤 Face OK`
-                  : "⚠️ No Face"}
+                    ? aiAnalysis.faceCount > 1
+                      ? `👥 ${aiAnalysis.faceCount} Faces`
+                      : `👤 Face OK`
+                    : "⚠️ No Face"}
               </span>
               <span className="text-slate-600">|</span>
               <span
-                className={`flex items-center gap-1 ${
-                  aiAnalysis.cameraCovered
-                    ? "text-rose-400 font-semibold"
-                    : aiAnalysis.gazeDirection === "CENTER"
+                className={`flex items-center gap-1 ${aiAnalysis.cameraCovered
+                  ? "text-rose-400 font-semibold"
+                  : aiAnalysis.gazeDirection === "CENTER"
                     ? "text-slate-300"
                     : "text-amber-400 font-semibold"
-                }`}
+                  }`}
               >
                 👁️ {aiAnalysis.cameraCovered ? "BLOCKED" : aiAnalysis.gazeDirection}
               </span>
@@ -3272,11 +3257,10 @@ export default function ExamTake() {
 
       <div
         id="question-active-card"
-        className={`${String(q.questionType).toUpperCase() === "CODING" ? "max-w-7xl" : "max-w-2xl"} mx-auto px-4 py-6 transition-all duration-200 ${
-          (isWindowBlurred || sidePanelDetected || fullscreenExited) && !submittedRef.current
-            ? "filter blur-2xl pointer-events-none select-none opacity-10"
-            : ""
-        }`}
+        className={`${String(q.questionType).toUpperCase() === "CODING" ? "max-w-7xl" : "max-w-2xl"} mx-auto px-4 py-6 transition-all duration-200 ${(isWindowBlurred || sidePanelDetected || fullscreenExited) && !submittedRef.current
+          ? "filter blur-2xl pointer-events-none select-none opacity-10"
+          : ""
+          }`}
       >
         {/* Completed Question Banner (Locked - coding questions only; MCQs remain editable until submit) */}
         {(() => {
@@ -3333,11 +3317,10 @@ export default function ExamTake() {
                 <button
                   type="button"
                   onClick={() => toggleMark(q.questionId)}
-                  className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 transition-colors cursor-pointer ${
-                    marked.has(q.questionId)
-                      ? "bg-purple-100 text-purple-700"
-                      : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                  }`}
+                  className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 transition-colors cursor-pointer ${marked.has(q.questionId)
+                    ? "bg-purple-100 text-purple-700"
+                    : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                    }`}
                 >
                   {marked.has(q.questionId) ? "Marked" : "Mark for review"}
                 </button>
@@ -3472,11 +3455,10 @@ export default function ExamTake() {
               </div>
               <button
                 onClick={() => toggleMark(q.questionId)}
-                className={`text-xs px-2.5 py-1 rounded-full font-medium ml-3 shrink-0 transition-colors cursor-pointer ${
-                  marked.has(q.questionId)
-                    ? "bg-purple-100 text-purple-700"
-                    : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                }`}
+                className={`text-xs px-2.5 py-1 rounded-full font-medium ml-3 shrink-0 transition-colors cursor-pointer ${marked.has(q.questionId)
+                  ? "bg-purple-100 text-purple-700"
+                  : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                  }`}
               >
                 {marked.has(q.questionId) ? "Marked" : "Mark for review"}
               </button>
@@ -3490,11 +3472,10 @@ export default function ExamTake() {
                 return (
                   <label
                     key={idx}
-                    className={`flex items-center justify-between border rounded-md px-3.5 py-2.5 transition-all cursor-pointer ${
-                      isSelected
-                        ? "border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-500"
-                        : "border-slate-200 hover:bg-slate-50 text-slate-700"
-                    }`}
+                    className={`flex items-center justify-between border rounded-md px-3.5 py-2.5 transition-all cursor-pointer ${isSelected
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-500"
+                      : "border-slate-200 hover:bg-slate-50 text-slate-700"
+                      }`}
                   >
                     <div className="flex items-center gap-3">
                       <input
@@ -3617,15 +3598,14 @@ export default function ExamTake() {
               <button
                 key={qq.questionId}
                 onClick={() => setCurrent(idx)}
-                className={`h-9 rounded-md text-xs font-medium border transition-colors cursor-pointer relative ${
-                  idx === current
-                    ? "border-blue-600 bg-blue-600 text-white font-bold"
-                    : isAnswered
+                className={`h-9 rounded-md text-xs font-medium border transition-colors cursor-pointer relative ${idx === current
+                  ? "border-blue-600 bg-blue-600 text-white font-bold"
+                  : isAnswered
                     ? "border-emerald-300 bg-emerald-50 text-emerald-700 font-semibold"
                     : marked.has(qq.questionId)
-                    ? "border-purple-300 bg-purple-50 text-purple-700"
-                    : "border-slate-200 text-slate-500 hover:bg-slate-100"
-                }`}
+                      ? "border-purple-300 bg-purple-50 text-purple-700"
+                      : "border-slate-200 text-slate-500 hover:bg-slate-100"
+                  }`}
                 title={`${isCoding ? "Coding: " : "MCQ: "}${qq.problemTitle || `Question ${idx + 1}`}`}
               >
                 {isCoding && (
@@ -3694,19 +3674,17 @@ export default function ExamTake() {
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }
                       }}
-                      className={`cursor-pointer transition-colors hover:bg-slate-50 ${
-                        isCurrent ? "bg-indigo-50/70 font-semibold" : ""
-                      }`}
+                      className={`cursor-pointer transition-colors hover:bg-slate-50 ${isCurrent ? "bg-indigo-50/70 font-semibold" : ""
+                        }`}
                     >
                       {/* Col 1: Question number */}
                       <td className="py-3.5 px-4 font-bold text-slate-900 border-r border-slate-200">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-bold ${
-                              isCurrent
-                                ? "bg-indigo-600 text-white"
-                                : "bg-slate-200 text-slate-700"
-                            }`}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-bold ${isCurrent
+                              ? "bg-indigo-600 text-white"
+                              : "bg-slate-200 text-slate-700"
+                              }`}
                           >
                             {idx + 1}
                           </span>
@@ -3724,11 +3702,10 @@ export default function ExamTake() {
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                isCoding
-                                  ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                                  : "bg-blue-100 text-blue-800 border border-blue-200"
-                              }`}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${isCoding
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                : "bg-blue-100 text-blue-800 border border-blue-200"
+                                }`}
                             >
                               {isCoding ? "💻 CODING" : "📋 MCQ"}
                             </span>
@@ -3866,39 +3843,38 @@ export default function ExamTake() {
                 <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none z-20">
                   {aiAnalysis ? (
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-md border ${
-                        aiAnalysis.cameraCovered
-                          ? "bg-rose-600 text-white border-rose-400 font-extrabold animate-pulse"
-                          : aiAnalysis.personBehindDetected
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-md border ${aiAnalysis.cameraCovered
+                        ? "bg-rose-600 text-white border-rose-400 font-extrabold animate-pulse"
+                        : aiAnalysis.personBehindDetected
                           ? "bg-red-600 text-white border-red-400 font-extrabold animate-pulse"
                           : aiAnalysis.phoneDetected || aiAnalysis.objectDetected
-                          ? "bg-red-600 text-white border-red-400 animate-pulse font-extrabold"
-                          : !aiAnalysis.faceDetected
-                          ? "bg-rose-500/80 text-white border-rose-400 animate-pulse"
-                          : aiAnalysis.faceCount > 1
-                          ? "bg-rose-600/90 text-white border-rose-400"
-                          : edgeCv.isBlurry
-                          ? "bg-amber-600/90 text-white border-amber-400"
-                          : aiAnalysis.gazeDirection !== "CENTER"
-                          ? "bg-amber-500/85 text-white border-amber-300"
-                          : "bg-emerald-500/80 text-white border-emerald-400"
-                      }`}
+                            ? "bg-red-600 text-white border-red-400 animate-pulse font-extrabold"
+                            : !aiAnalysis.faceDetected
+                              ? "bg-rose-500/80 text-white border-rose-400 animate-pulse"
+                              : aiAnalysis.faceCount > 1
+                                ? "bg-rose-600/90 text-white border-rose-400"
+                                : edgeCv.isBlurry
+                                  ? "bg-amber-600/90 text-white border-amber-400"
+                                  : aiAnalysis.gazeDirection !== "CENTER"
+                                    ? "bg-amber-500/85 text-white border-amber-300"
+                                    : "bg-emerald-500/80 text-white border-emerald-400"
+                        }`}
                     >
                       {aiAnalysis.cameraCovered
                         ? "🚨 Camera Covered!"
                         : aiAnalysis.personBehindDetected
-                        ? "👥 Person Behind!"
-                        : aiAnalysis.phoneDetected || aiAnalysis.objectDetected
-                        ? "🚨 Anomaly Detected!"
-                        : !aiAnalysis.faceDetected
-                        ? "⚠️ No Face"
-                        : aiAnalysis.faceCount > 1
-                        ? `⚠️ ${aiAnalysis.faceCount} Faces`
-                        : edgeCv.isBlurry
-                        ? "⚠️ Camera Blurry"
-                        : aiAnalysis.gazeDirection !== "CENTER"
-                        ? `⚠️ Looking ${aiAnalysis.gazeDirection}`
-                        : "✓ Face In Frame"}
+                          ? "👥 Person Behind!"
+                          : aiAnalysis.phoneDetected || aiAnalysis.objectDetected
+                            ? "🚨 Anomaly Detected!"
+                            : !aiAnalysis.faceDetected
+                              ? "⚠️ No Face"
+                              : aiAnalysis.faceCount > 1
+                                ? `⚠️ ${aiAnalysis.faceCount} Faces`
+                                : edgeCv.isBlurry
+                                  ? "⚠️ Camera Blurry"
+                                  : aiAnalysis.gazeDirection !== "CENTER"
+                                    ? `⚠️ Looking ${aiAnalysis.gazeDirection}`
+                                    : "✓ Face In Frame"}
                     </span>
                   ) : (
                     <span className="text-[10px] font-medium bg-black/60 text-slate-300 px-2 py-0.5 rounded-full backdrop-blur-xs border border-white/10">
@@ -3909,9 +3885,8 @@ export default function ExamTake() {
                   {/* Hardware Status Dots & Live Mic Audio Meter */}
                   <div className="flex items-center gap-1.5 bg-black/60 px-2 py-0.5 rounded-full border border-white/10 text-[10px]">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        webcamStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                      }`}
+                      className={`w-1.5 h-1.5 rounded-full ${webcamStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                        }`}
                       title={`Webcam: ${webcamStatus}`}
                     />
                     <div
@@ -3919,13 +3894,12 @@ export default function ExamTake() {
                       title={`Mic: ${micStatus} (Level: ${micAudioLevel}%)`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          micStatus === "ACTIVE"
-                            ? speechState.isSpeaking || micAudioLevel > 30
-                              ? "bg-amber-400 animate-ping"
-                              : "bg-emerald-400"
-                            : "bg-rose-400"
-                        }`}
+                        className={`w-1.5 h-1.5 rounded-full ${micStatus === "ACTIVE"
+                          ? speechState.isSpeaking || micAudioLevel > 30
+                            ? "bg-amber-400 animate-ping"
+                            : "bg-emerald-400"
+                          : "bg-rose-400"
+                          }`}
                       />
                       {speechState.isSpeaking ? (
                         <span className="text-[9px] text-amber-300 font-bold animate-pulse">
@@ -3938,9 +3912,8 @@ export default function ExamTake() {
                       ) : null}
                     </div>
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        screenStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
-                      }`}
+                      className={`w-1.5 h-1.5 rounded-full ${screenStatus === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
+                        }`}
                       title={`Screen: ${screenStatus}`}
                     />
                   </div>
@@ -3953,13 +3926,12 @@ export default function ExamTake() {
                   <span className="text-[9px] text-slate-400 shrink-0">🎤</span>
                   <div className="w-16 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700">
                     <div
-                      className={`h-full transition-none rounded-full ${
-                        speechState.isSpeaking
-                          ? "bg-amber-400"
-                          : micAudioLevel > 12
+                      className={`h-full transition-none rounded-full ${speechState.isSpeaking
+                        ? "bg-amber-400"
+                        : micAudioLevel > 12
                           ? "bg-emerald-400"
                           : "bg-slate-600"
-                      }`}
+                        }`}
                       style={{ width: `${Math.max(5, micAudioLevel)}%` }}
                     />
                   </div>

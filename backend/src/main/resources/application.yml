@@ -1,6 +1,12 @@
 server:
   port: 8080
   forward-headers-strategy: framework
+  tomcat:
+    threads:
+      max: ${TOMCAT_MAX_THREADS:400}
+      min-spare: ${TOMCAT_MIN_SPARE_THREADS:40}
+    accept-count: ${TOMCAT_ACCEPT_COUNT:400}
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:2000}
 
 spring:
   application:
@@ -9,6 +15,10 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/examdb}
     username: ${DB_USERNAME:examuser}
     password: ${DB_PASSWORD:exampass}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
+      connection-timeout: 15000
   jpa:
     hibernate:
       ddl-auto: validate
@@ -40,6 +50,14 @@ app:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     connect-timeout-ms: 3000
     read-timeout-ms: 6000
+  compiler:
+    # Comma-separated self-hosted AWS Judge0 URLs (e.g. http://1.2.3.4:2358,http://5.6.7.8:2358)
+    # Priority when configured & prefer-self-hosted-judge0=true:
+    #   TIER 1: AWS Judge0 Cluster -> TIER 2: 5 Free Online Compilers -> TIER 3: Local Compiler
+    self-hosted-judge0-urls: ${SELF_HOSTED_JUDGE0_URLS:}
+    self-hosted-judge0-token: ${SELF_HOSTED_JUDGE0_TOKEN:}
+    prefer-self-hosted-judge0: ${PREFER_SELF_HOSTED_JUDGE0:true}
+    max-concurrent-executions: ${MAX_CONCURRENT_EXECUTIONS:60}
 
 logging:
   level:

@@ -9,6 +9,7 @@ import com.proctor.exam.security.JwtService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -32,6 +33,7 @@ public class StudentExamService {
     private final AdminRepository adminRepository;
     private final ProfessorRepository professorRepository;
     private final ProctoringEventRepository proctoringEventRepository;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public StudentExamService(ExamRepository examRepository,
@@ -48,7 +50,8 @@ public class StudentExamService {
                                StudentQuestionAssignmentRepository sqaRepository,
                                AdminRepository adminRepository,
                                ProfessorRepository professorRepository,
-                               ProctoringEventRepository proctoringEventRepository) {
+                               ProctoringEventRepository proctoringEventRepository,
+                               TransactionTemplate transactionTemplate) {
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.assignmentRepository = assignmentRepository;
@@ -64,6 +67,7 @@ public class StudentExamService {
         this.adminRepository = adminRepository;
         this.professorRepository = professorRepository;
         this.proctoringEventRepository = proctoringEventRepository;
+        this.transactionTemplate = transactionTemplate;
     }
 
     /**
@@ -572,60 +576,81 @@ public class StudentExamService {
         );
     }
 
-    @Transactional
     public void saveAnswer(Long attemptId, String studentEmail, SubmitAnswerRequest req) {
-        ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
-        if (!"IN_PROGRESS".equals(attempt.getStatus())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt is no longer in progress.");
-        }
-        ExamQuestion question = questionRepository.findById(req.questionId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Question not found."));
-
-        ExamAnswer answer = answerRepository.findByAttemptIdAndQuestionId(attemptId, req.questionId())
-                .orElse(null);
-
-        if (answer != null) {
-            // Once an MCQ question is completed by student, it cannot be attempted or modified again
-            if (answer.getSelectedOption() != null && req.selectedOption() != null && !answer.getSelectedOption().equals(req.selectedOption())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Question " + req.questionId() + " has already been completed and locked. It cannot be modified or attempted again.");
+        // Step 1: Fast DB read & validation (no compiler work inside transaction)
+        boolean needsCodingEval = Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+            ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
+            if (!"IN_PROGRESS".equals(attempt.getStatus())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt is no longer in progress.");
             }
-            // For coding questions, only lock if test cases were all passed and finalized
-            boolean isCodingLocked = Boolean.TRUE.equals(answer.getIsFinalized()) ||
-                    Boolean.TRUE.equals(answer.getIsCorrect()) ||
-                    (answer.getTotalTestCases() != null && answer.getTotalTestCases() > 0 &&
-                     answer.getTestCasesPassed() != null && answer.getTestCasesPassed().equals(answer.getTotalTestCases()));
-            if (isCodingLocked && req.codeSubmission() != null && !answer.getCodeSubmission().equals(req.codeSubmission())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Question " + req.questionId() + " has already been completed and locked. It cannot be modified or attempted again.");
+            ExamQuestion question = questionRepository.findById(req.questionId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Question not found."));
+            return Boolean.TRUE.equals(req.isFinalized()) && "CODING".equalsIgnoreCase(question.getQuestionType());
+        }));
+
+        // Step 2: Execute student code OUTSIDE any database transaction so HikariCP connections stay free
+        final RunCodeResponse codingEval = needsCodingEval
+                ? codeExecutionService.runPublicTestCases(req.questionId(), req.codeSubmission(), req.codeLanguage(), null)
+                : null;
+
+        if (needsCodingEval) {
+            boolean allPassed = codingEval != null && (codingEval.totalCases() == 0 || (codingEval.passedCases() > 0 && codingEval.passedCases() == codingEval.totalCases()));
+            if (!allPassed) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot submit: All test cases must pass before finalizing this question.");
             }
-        } else {
-            answer = ExamAnswer.builder().attempt(attempt).question(question).build();
         }
 
-        if (req.selectedOption() != null) {
-            answer.setSelectedOption(req.selectedOption());
-        }
-        if (req.codeSubmission() != null) {
-            answer.setCodeSubmission(req.codeSubmission());
-            answer.setCodeLanguage(req.codeLanguage());
-        }
-        if (Boolean.TRUE.equals(req.isFinalized())) {
-            if ("CODING".equalsIgnoreCase(question.getQuestionType())) {
-                RunCodeResponse eval = codeExecutionService.runPublicTestCases(question.getId(), req.codeSubmission(), req.codeLanguage(), null);
-                boolean allPassed = eval != null && (eval.totalCases() == 0 || (eval.passedCases() > 0 && eval.passedCases() == eval.totalCases()));
-                if (!allPassed) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot submit: All test cases must pass before finalizing this question.");
+        // Step 3: Fast DB write transaction
+        transactionTemplate.executeWithoutResult(status -> {
+            ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
+            if (!"IN_PROGRESS".equals(attempt.getStatus())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt is no longer in progress.");
+            }
+            ExamQuestion question = questionRepository.findById(req.questionId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Question not found."));
+
+            ExamAnswer answer = answerRepository.findByAttemptIdAndQuestionId(attemptId, req.questionId())
+                    .orElse(null);
+
+            if (answer != null) {
+                // Once an MCQ question is completed by student, it cannot be attempted or modified again
+                if (answer.getSelectedOption() != null && req.selectedOption() != null && !answer.getSelectedOption().equals(req.selectedOption())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Question " + req.questionId() + " has already been completed and locked. It cannot be modified or attempted again.");
                 }
-                answer.setTestCasesPassed(eval.passedCases());
-                answer.setTotalTestCases(eval.totalCases());
-                answer.setIsCorrect(true);
-                answer.setIsFinalized(true);
+                // For coding questions, only lock if test cases were all passed and finalized
+                boolean isCodingLocked = Boolean.TRUE.equals(answer.getIsFinalized()) ||
+                        Boolean.TRUE.equals(answer.getIsCorrect()) ||
+                        (answer.getTotalTestCases() != null && answer.getTotalTestCases() > 0 &&
+                         answer.getTestCasesPassed() != null && answer.getTestCasesPassed().equals(answer.getTotalTestCases()));
+                if (isCodingLocked && req.codeSubmission() != null && !answer.getCodeSubmission().equals(req.codeSubmission())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Question " + req.questionId() + " has already been completed and locked. It cannot be modified or attempted again.");
+                }
             } else {
-                answer.setIsFinalized(true);
+                answer = ExamAnswer.builder().attempt(attempt).question(question).build();
             }
-        }
-        answer.setAnsweredAt(trustedTimeService.now());
-        answerRepository.save(answer);
+
+            if (req.selectedOption() != null) {
+                answer.setSelectedOption(req.selectedOption());
+            }
+            if (req.codeSubmission() != null) {
+                answer.setCodeSubmission(req.codeSubmission());
+                answer.setCodeLanguage(req.codeLanguage());
+            }
+            if (Boolean.TRUE.equals(req.isFinalized())) {
+                if (needsCodingEval && codingEval != null) {
+                    answer.setTestCasesPassed(codingEval.passedCases());
+                    answer.setTotalTestCases(codingEval.totalCases());
+                    answer.setIsCorrect(true);
+                    answer.setIsFinalized(true);
+                } else {
+                    answer.setIsFinalized(true);
+                }
+            }
+            answer.setAnsweredAt(trustedTimeService.now());
+            answerRepository.save(answer);
+        });
     }
 
     public RunCodeResponse runCode(Long attemptId, String studentEmail, RunCodeRequest req) {
@@ -660,97 +685,138 @@ public class StudentExamService {
         proctoringSessionService.closeSession(attemptId);
     }
 
-    @Transactional
+    private record CodingSubmissionToEvaluate(Long questionId, String code, String language) {}
+
     public AttemptResultResponse submit(Long attemptId, String studentEmail) {
-        ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
-        if (!"IN_PROGRESS".equals(attempt.getStatus())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt has already been finalized.");
-        }
+        // Phase 1: Short read-only transaction to collect coding answers to evaluate
+        List<CodingSubmissionToEvaluate> codingToEval = transactionTemplate.execute(status -> {
+            ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
+            if (!"IN_PROGRESS".equals(attempt.getStatus())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt has already been finalized.");
+            }
+            List<Long> orderedQuestionIds = decodeOrder(attempt.getQuestionOrder());
+            Map<Long, ExamQuestion> byId = new HashMap<>();
+            questionRepository.findAllById(orderedQuestionIds).forEach(q -> byId.put(q.getId(), q));
+            List<ExamAnswer> answers = answerRepository.findByAttemptId(attemptId);
+            Map<Long, ExamAnswer> answerByQuestion = new HashMap<>();
+            answers.forEach(a -> answerByQuestion.put(a.getQuestion().getId(), a));
 
-        Exam exam = attempt.getExam();
-        List<Long> orderedQuestionIds = decodeOrder(attempt.getQuestionOrder());
-        Map<Long, ExamQuestion> byId = new HashMap<>();
-        questionRepository.findAllById(orderedQuestionIds).forEach(q -> byId.put(q.getId(), q));
-        List<ExamAnswer> answers = answerRepository.findByAttemptId(attemptId);
-        Map<Long, ExamAnswer> answerByQuestion = new HashMap<>();
-        answers.forEach(a -> answerByQuestion.put(a.getQuestion().getId(), a));
-
-        BigDecimal score = BigDecimal.ZERO;
-        int answeredCount = 0;
-        for (Long qid : orderedQuestionIds) {
-            ExamQuestion q = byId.get(qid);
-            if (q == null) continue;
-            ExamAnswer a = answerByQuestion.get(qid);
-
-            if ("CODING".equals(q.getQuestionType())) {
+            List<CodingSubmissionToEvaluate> list = new ArrayList<>();
+            for (Long qid : orderedQuestionIds) {
+                ExamQuestion q = byId.get(qid);
+                if (q == null || !"CODING".equals(q.getQuestionType())) continue;
+                ExamAnswer a = answerByQuestion.get(qid);
                 if (a != null && a.getCodeSubmission() != null && !a.getCodeSubmission().isBlank()) {
-                    answeredCount++;
-                    RunCodeResponse eval = codeExecutionService.evaluateAllTestCases(q.getId(), a.getCodeSubmission(), a.getCodeLanguage());
-                    a.setTestCasesPassed(eval.passedCases());
-                    a.setTotalTestCases(eval.totalCases());
-                    a.setExecutionOutput(eval.status() + " (" + eval.passedCases() + "/" + eval.totalCases() + " passed)");
-
-                    BigDecimal awarded = BigDecimal.ZERO;
-                    if (eval.totalCases() > 0) {
-                        awarded = q.getMarks()
-                                .multiply(BigDecimal.valueOf(eval.passedCases()))
-                                .divide(BigDecimal.valueOf(eval.totalCases()), 2, java.math.RoundingMode.HALF_UP);
-                        a.setIsCorrect(eval.passedCases() == eval.totalCases());
-                    } else {
-                        a.setIsCorrect(true);
-                        awarded = q.getMarks();
-                    }
-                    a.setMarksAwarded(awarded);
-                    boolean allPassed = eval.totalCases() == 0 || eval.passedCases() == eval.totalCases();
-                    a.setIsCorrect(allPassed);
-                    a.setIsFinalized(allPassed);
-                    score = score.add(awarded);
-                    answerRepository.save(a);
+                    list.add(new CodingSubmissionToEvaluate(q.getId(), a.getCodeSubmission(), a.getCodeLanguage()));
                 }
-            } else {
-                if (a == null || a.getSelectedOption() == null) continue;
-                answeredCount++;
-                boolean correct = a.getSelectedOption().equals(q.getCorrectAnswer());
-                a.setIsCorrect(correct);
-                BigDecimal neg = exam.getNegativeMarking();
-                BigDecimal awarded = correct ? q.getMarks() : (neg != null ? neg.negate() : BigDecimal.ZERO);
-                a.setMarksAwarded(awarded);
-                score = score.add(awarded);
-                answerRepository.save(a);
+            }
+            return list;
+        });
+
+        // Phase 2: Execute all coding test cases COMPLETELY OUTSIDE any DB transaction
+        // so HikariCP database connections are NEVER held during compilation/execution!
+        Map<Long, RunCodeResponse> evalResults = new HashMap<>();
+        if (codingToEval != null) {
+            for (CodingSubmissionToEvaluate item : codingToEval) {
+                evalResults.put(item.questionId(),
+                        codeExecutionService.evaluateAllTestCases(item.questionId(), item.code(), item.language()));
             }
         }
 
-        attempt.setStatus("SUBMITTED");
-        attempt.setEndTime(trustedTimeService.now());
-        attempt.setScore(score);
-        attemptRepository.save(attempt);
+        // Phase 3: Fast write transaction to grade, persist results, and close proctoring session
+        return transactionTemplate.execute(status -> {
+            ExamAttempt attempt = attemptRepository.findByIdAndStudentEmailIgnoreCase(attemptId, studentEmail)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Attempt not found."));
+            if (!"IN_PROGRESS".equals(attempt.getStatus())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "This attempt has already been finalized.");
+            }
 
-        // Close proctoring session
-        proctoringSessionService.closeSession(attemptId);
+            Exam exam = attempt.getExam();
+            List<Long> orderedQuestionIds = decodeOrder(attempt.getQuestionOrder());
+            Map<Long, ExamQuestion> byId = new HashMap<>();
+            questionRepository.findAllById(orderedQuestionIds).forEach(q -> byId.put(q.getId(), q));
+            List<ExamAnswer> answers = answerRepository.findByAttemptId(attemptId);
+            Map<Long, ExamAnswer> answerByQuestion = new HashMap<>();
+            answers.forEach(a -> answerByQuestion.put(a.getQuestion().getId(), a));
 
-        // Build per-question correction data
-        List<AttemptResultResponse.QuestionResult> questionResults = new ArrayList<>();
-        for (Long qid : orderedQuestionIds) {
-            ExamQuestion q = byId.get(qid);
-            if (q == null) continue;
-            ExamAnswer a = answerByQuestion.get(qid);
-            questionResults.add(new AttemptResultResponse.QuestionResult(
-                    q.getId(),
-                    q.getQuestionText(),
-                    q.getOptionA(),
-                    q.getOptionB(),
-                    q.getOptionC(),
-                    q.getOptionD(),
-                    a != null ? a.getSelectedOption() : null,
-                    q.getCorrectAnswer(),
-                    a != null && (a.getSelectedOption() != null || a.getCodeSubmission() != null) ? a.getIsCorrect() : null,
-                    a != null ? a.getMarksAwarded() : BigDecimal.ZERO
-            ));
-        }
+            BigDecimal score = BigDecimal.ZERO;
+            int answeredCount = 0;
+            for (Long qid : orderedQuestionIds) {
+                ExamQuestion q = byId.get(qid);
+                if (q == null) continue;
+                ExamAnswer a = answerByQuestion.get(qid);
 
-        return new AttemptResultResponse(attempt.getId(), attempt.getStatus(), attempt.getStartTime(),
-                attempt.getEndTime(), score, orderedQuestionIds.size(), answeredCount, questionResults);
+                if ("CODING".equals(q.getQuestionType())) {
+                    if (a != null && a.getCodeSubmission() != null && !a.getCodeSubmission().isBlank()) {
+                        answeredCount++;
+                        RunCodeResponse eval = evalResults.getOrDefault(q.getId(),
+                                new RunCodeResponse("NO_TEST_CASES", 0, 0, 0, Collections.emptyList()));
+                        a.setTestCasesPassed(eval.passedCases());
+                        a.setTotalTestCases(eval.totalCases());
+                        a.setExecutionOutput(eval.status() + " (" + eval.passedCases() + "/" + eval.totalCases() + " passed)");
+
+                        BigDecimal awarded = BigDecimal.ZERO;
+                        if (eval.totalCases() > 0) {
+                            awarded = q.getMarks()
+                                    .multiply(BigDecimal.valueOf(eval.passedCases()))
+                                    .divide(BigDecimal.valueOf(eval.totalCases()), 2, java.math.RoundingMode.HALF_UP);
+                            a.setIsCorrect(eval.passedCases() == eval.totalCases());
+                        } else {
+                            a.setIsCorrect(true);
+                            awarded = q.getMarks();
+                        }
+                        a.setMarksAwarded(awarded);
+                        boolean allPassed = eval.totalCases() == 0 || eval.passedCases() == eval.totalCases();
+                        a.setIsCorrect(allPassed);
+                        a.setIsFinalized(allPassed);
+                        score = score.add(awarded);
+                        answerRepository.save(a);
+                    }
+                } else {
+                    if (a == null || a.getSelectedOption() == null) continue;
+                    answeredCount++;
+                    boolean correct = a.getSelectedOption().equals(q.getCorrectAnswer());
+                    a.setIsCorrect(correct);
+                    BigDecimal neg = exam.getNegativeMarking();
+                    BigDecimal awarded = correct ? q.getMarks() : (neg != null ? neg.negate() : BigDecimal.ZERO);
+                    a.setMarksAwarded(awarded);
+                    score = score.add(awarded);
+                    answerRepository.save(a);
+                }
+            }
+
+            attempt.setStatus("SUBMITTED");
+            attempt.setEndTime(trustedTimeService.now());
+            attempt.setScore(score);
+            attemptRepository.save(attempt);
+
+            // Close proctoring session
+            proctoringSessionService.closeSession(attemptId);
+
+            // Build per-question correction data
+            List<AttemptResultResponse.QuestionResult> questionResults = new ArrayList<>();
+            for (Long qid : orderedQuestionIds) {
+                ExamQuestion q = byId.get(qid);
+                if (q == null) continue;
+                ExamAnswer a = answerByQuestion.get(qid);
+                questionResults.add(new AttemptResultResponse.QuestionResult(
+                        q.getId(),
+                        q.getQuestionText(),
+                        q.getOptionA(),
+                        q.getOptionB(),
+                        q.getOptionC(),
+                        q.getOptionD(),
+                        a != null ? a.getSelectedOption() : null,
+                        q.getCorrectAnswer(),
+                        a != null && (a.getSelectedOption() != null || a.getCodeSubmission() != null) ? a.getIsCorrect() : null,
+                        a != null ? a.getMarksAwarded() : BigDecimal.ZERO
+                ));
+            }
+
+            return new AttemptResultResponse(attempt.getId(), attempt.getStatus(), attempt.getStartTime(),
+                    attempt.getEndTime(), score, orderedQuestionIds.size(), answeredCount, questionResults);
+        });
     }
 
     private String encodeOrder(List<Long> ids) {

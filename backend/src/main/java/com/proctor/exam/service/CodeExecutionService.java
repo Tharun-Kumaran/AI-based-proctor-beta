@@ -8,6 +8,8 @@ import com.proctor.exam.exception.ApiException;
 import com.proctor.exam.repository.ExamQuestionRepository;
 import com.proctor.exam.repository.ExamQuestionTestCaseRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +24,7 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -31,14 +34,58 @@ public class CodeExecutionService {
 
     private static final int TIMEOUT_SECONDS = 5;
     private static final int MAX_OUTPUT_BYTES = 64 * 1024; // 64 KB
+    private static final ExecutorService STREAM_READER_POOL = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "code-exec-stream-reader");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final ExamQuestionRepository questionRepository;
     private final ExamQuestionTestCaseRepository testCaseRepository;
+    private final List<String> selfHostedJudge0Urls;
+    private final String selfHostedJudge0Token;
+    private final boolean preferSelfHostedJudge0;
+    private final Semaphore executionQueueLimiter;
+    private final AtomicInteger judge0RoundRobin = new AtomicInteger(0);
 
     public CodeExecutionService(ExamQuestionRepository questionRepository,
                                 ExamQuestionTestCaseRepository testCaseRepository) {
+        this(questionRepository, testCaseRepository, "", "", false, 40);
+    }
+
+    @Autowired
+    public CodeExecutionService(
+            ExamQuestionRepository questionRepository,
+            ExamQuestionTestCaseRepository testCaseRepository,
+            @Value("${app.compiler.self-hosted-judge0-urls:}") String selfHostedJudge0UrlsCsv,
+            @Value("${app.compiler.self-hosted-judge0-token:}") String selfHostedJudge0Token,
+            @Value("${app.compiler.prefer-self-hosted-judge0:false}") boolean preferSelfHostedJudge0,
+            @Value("${app.compiler.max-concurrent-executions:40}") int maxConcurrentExecutions) {
         this.questionRepository = questionRepository;
         this.testCaseRepository = testCaseRepository;
+        this.selfHostedJudge0Urls = parseUrlList(selfHostedJudge0UrlsCsv);
+        this.selfHostedJudge0Token = selfHostedJudge0Token != null ? selfHostedJudge0Token.trim() : "";
+        this.preferSelfHostedJudge0 = preferSelfHostedJudge0;
+        this.executionQueueLimiter = new Semaphore(Math.max(4, maxConcurrentExecutions), true);
+        if (!this.selfHostedJudge0Urls.isEmpty()) {
+            log.info("Configured {} Self-Hosted AWS Judge0 node(s) (preferFirst={})",
+                    this.selfHostedJudge0Urls.size(), this.preferSelfHostedJudge0);
+        }
+    }
+
+    private static List<String> parseUrlList(String csv) {
+        if (csv == null || csv.isBlank()) return Collections.emptyList();
+        List<String> urls = new ArrayList<>();
+        for (String raw : csv.split(",")) {
+            String trimmed = raw.trim();
+            while (trimmed.endsWith("/")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 1);
+            }
+            if (!trimmed.isEmpty()) {
+                urls.add(trimmed);
+            }
+        }
+        return Collections.unmodifiableList(urls);
     }
 
     /**
@@ -151,6 +198,148 @@ public class CodeExecutionService {
     private TestCaseExecutionResult executeSingleCase(int caseIndex, String code, String rawLanguage,
                                                       String input, String expectedOutput) {
         String lang = rawLanguage != null ? rawLanguage.trim().toLowerCase() : "python";
+        validateSupportedLanguage(lang);
+
+        boolean permitAcquired = false;
+        try {
+            permitAcquired = executionQueueLimiter.tryAcquire(45, TimeUnit.SECONDS);
+            if (!permitAcquired) {
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, "", false,
+                        "RUNTIME_ERROR", 45000L,
+                        "Execution queue is currently full due to high exam traffic. Please click Run again in a few seconds."
+                );
+            }
+
+            if (preferSelfHostedJudge0 && !selfHostedJudge0Urls.isEmpty()) {
+                // TIER 1: 6-Node Self-Hosted AWS Judge0 Cluster (Primary — Round-Robin, Sandboxed)
+                TestCaseExecutionResult awsRes = executeViaSelfHostedJudge0Cluster(
+                        caseIndex, code, lang, input, expectedOutput, System.currentTimeMillis());
+                if (isDefinitiveResult(awsRes)) {
+                    return awsRes;
+                }
+                log.warn("[TIER 1 -> TIER 2] All Self-Hosted AWS Judge0 nodes failed for case {}; falling back to 5 free online compilers.", caseIndex);
+
+                // TIER 2: 5 Free Public Compilers (Emergency Cloud Overflow)
+                TestCaseExecutionResult freeCloudRes = executeViaOnlineEngine(caseIndex, code, lang, input, expectedOutput, false);
+                if (isDefinitiveResult(freeCloudRes)) {
+                    return freeCloudRes;
+                }
+                log.warn("[TIER 2 -> TIER 3] All 5 free online compilers failed for case {}; falling back to Local Compiler as last resort.", caseIndex);
+
+                // TIER 3: Local Compiler on Proxmox Server (Emergency Last Resort)
+                return executeLocallyOnly(caseIndex, code, lang, input, expectedOutput);
+            }
+
+            // Default dev / non-AWS mode: Local -> Online fallback chain (with AWS at the end if configured)
+            return executeSingleCaseInternal(caseIndex, code, lang, input, expectedOutput);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return new TestCaseExecutionResult(
+                    caseIndex, input, expectedOutput, "", false,
+                    "RUNTIME_ERROR", 0L, "Execution was interrupted while waiting in queue."
+            );
+        } finally {
+            if (permitAcquired) {
+                executionQueueLimiter.release();
+            }
+        }
+    }
+
+    private void validateSupportedLanguage(String lang) {
+        switch (lang) {
+            case "c", "gcc", "clang", "cpp", "c++", "g++",
+                 "python", "python3", "py",
+                 "javascript", "node", "js",
+                 "java" -> {}
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported programming language: " + lang);
+        }
+    }
+
+    private boolean isDefinitiveResult(TestCaseExecutionResult res) {
+        if (res == null) return false;
+        String st = res.status();
+        if ("ACCEPTED".equals(st) || "WRONG_ANSWER".equals(st) || "TIME_LIMIT_EXCEEDED".equals(st)) {
+            return true;
+        }
+        return ("COMPILATION_ERROR".equals(st) || "RUNTIME_ERROR".equals(st))
+                && !isInfrastructureFailure(res.errorMessage());
+    }
+
+    private TestCaseExecutionResult executeLocallyOnly(int caseIndex, String code, String lang,
+                                                       String input, String expectedOutput) {
+        Path tempDir = null;
+        long startTime = System.currentTimeMillis();
+        try {
+            tempDir = createExecutionTempDir();
+            List<String> command = buildCommand(lang, code, tempDir);
+            if (command == null || command.isEmpty()) {
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, "", false,
+                        "RUNTIME_ERROR", System.currentTimeMillis() - startTime,
+                        "All cloud compilers and local compiler are unavailable. Please try again shortly."
+                );
+            }
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.directory(tempDir.toFile());
+            injectCompilerPath(pb);
+            Process process = pb.start();
+
+            try (OutputStream os = process.getOutputStream()) {
+                if (input != null && !input.isEmpty()) {
+                    os.write(input.getBytes(StandardCharsets.UTF_8));
+                    if (!input.endsWith("\n")) os.write("\n".getBytes(StandardCharsets.UTF_8));
+                }
+                os.flush();
+            } catch (IOException ignored) {}
+
+            Future<String> stdoutFuture = captureStreamAsync(process.getInputStream());
+            Future<String> stderrFuture = captureStreamAsync(process.getErrorStream());
+            boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            long elapsed = System.currentTimeMillis() - startTime;
+
+            if (!finished) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, "", false,
+                        "TIME_LIMIT_EXCEEDED", elapsed,
+                        "Time Limit Exceeded (> " + TIMEOUT_SECONDS + " seconds)"
+                );
+            }
+
+            int exitCode = process.exitValue();
+            String stdout = stdoutFuture.get(1, TimeUnit.SECONDS);
+            String stderr = stderrFuture.get(1, TimeUnit.SECONDS);
+            if (exitCode != 0) {
+                String errorMsg = !stderr.isBlank() ? stderr.trim() : "Process exited with non-zero exit code: " + exitCode;
+                String status = errorMsg.contains("SyntaxError") || errorMsg.contains("error:") ? "COMPILATION_ERROR" : "RUNTIME_ERROR";
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, stdout != null ? stdout.trim() : "",
+                        false, status, elapsed, errorMsg
+                );
+            }
+            return evaluateOutput(caseIndex, input, expectedOutput, stdout, elapsed);
+        } catch (Exception e) {
+            long elapsed = System.currentTimeMillis() - startTime;
+            String msg = e.getMessage() != null ? e.getMessage() : "Local execution failed";
+            if (msg.startsWith("COMPILATION_ERROR:")) {
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, "", false,
+                        "COMPILATION_ERROR", elapsed, msg.replace("COMPILATION_ERROR:", "").trim()
+                );
+            }
+            return new TestCaseExecutionResult(
+                    caseIndex, input, expectedOutput, "", false,
+                    "RUNTIME_ERROR", elapsed, msg
+            );
+        } finally {
+            if (tempDir != null) deleteRecursivelyQuietly(tempDir);
+        }
+    }
+
+    private TestCaseExecutionResult executeSingleCaseInternal(int caseIndex, String code, String lang,
+                                                              String input, String expectedOutput) {
         Path tempDir = null;
         long startTime = System.currentTimeMillis();
 
@@ -196,6 +385,7 @@ public class CodeExecutionService {
             long elapsed = System.currentTimeMillis() - startTime;
 
             if (!finished) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
                 return new TestCaseExecutionResult(
                         caseIndex, input, expectedOutput, "", false,
@@ -244,18 +434,27 @@ public class CodeExecutionService {
                     status, elapsed, null
             );
 
+        } catch (ApiException apiEx) {
+            // Do not swallow invalid language / bad request errors into online fallback
+            throw apiEx;
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - startTime;
-            log.error("Local execution error for case {}: {}. Attempting online execution engine fallback.", caseIndex, e.getMessage());
+            String msg = e.getMessage() != null ? e.getMessage() : "Unknown execution error";
+            if (msg.startsWith("COMPILATION_ERROR:")) {
+                // Legitimate student compile error — return directly without hammering external APIs
+                String cleanMsg = msg.replace("COMPILATION_ERROR: ", "").replace("COMPILATION_ERROR:", "").trim();
+                return new TestCaseExecutionResult(
+                        caseIndex, input, expectedOutput, "", false,
+                        "COMPILATION_ERROR", elapsed, cleanMsg
+                );
+            }
+            log.error("Local execution error for case {}: {}. Attempting online execution engine fallback.", caseIndex, msg);
             try {
                 return executeViaOnlineEngine(caseIndex, code, lang, input, expectedOutput);
             } catch (Exception onlineEx) {
-                String msg = e.getMessage() != null ? e.getMessage() : "Unknown execution error";
-                String status = msg.contains("COMPILATION_ERROR") ? "COMPILATION_ERROR" : "RUNTIME_ERROR";
-                String cleanMsg = msg.replace("COMPILATION_ERROR: ", "");
                 return new TestCaseExecutionResult(
                         caseIndex, input, expectedOutput, "", false,
-                        status, elapsed, cleanMsg
+                        "RUNTIME_ERROR", elapsed, msg
                 );
             }
         } finally {
@@ -301,19 +500,29 @@ public class CodeExecutionService {
 
     private TestCaseExecutionResult executeViaOnlineEngine(int caseIndex, String code, String language,
                                                            String input, String expectedOutput) {
+        return executeViaOnlineEngine(caseIndex, code, language, input, expectedOutput, true);
+    }
+
+    private TestCaseExecutionResult executeViaOnlineEngine(int caseIndex, String code, String language,
+                                                           String input, String expectedOutput,
+                                                           boolean includeSelfHostedAsLast) {
         long overallStartTime = System.currentTimeMillis();
         String normLang = language != null ? language.toLowerCase().trim() : "python";
 
-        // Five online compiler engines (+ Piston backup) organized in an automatic fallback chain:
-        // If one fails or is congested/down, it automatically falls back to the next one!
-        List<OnlineCompilerEngine> engines = List.of(
-                new OnlineCompilerEngine("Wandbox", (c, lang, in, exp, start) -> executeViaWandbox(caseIndex, c, lang, in, exp, start)),
+        // Five free online compiler engines (+ Piston backup), ordered by reliability:
+        // Judge0 CE -> Piston -> Wandbox -> Rextester -> CodeX -> Paiza.IO
+        List<OnlineCompilerEngine> engines = new ArrayList<>(List.of(
                 new OnlineCompilerEngine("Judge0 CE", (c, lang, in, exp, start) -> executeViaJudge0(caseIndex, c, lang, in, exp, start)),
+                new OnlineCompilerEngine("Piston", (c, lang, in, exp, start) -> executeViaPiston(caseIndex, c, lang, in, exp, start)),
+                new OnlineCompilerEngine("Wandbox", (c, lang, in, exp, start) -> executeViaWandbox(caseIndex, c, lang, in, exp, start)),
                 new OnlineCompilerEngine("Rextester", (c, lang, in, exp, start) -> executeViaRextester(caseIndex, c, lang, in, exp, start)),
                 new OnlineCompilerEngine("CodeX", (c, lang, in, exp, start) -> executeViaCodeX(caseIndex, c, lang, in, exp, start)),
-                new OnlineCompilerEngine("Paiza.IO", (c, lang, in, exp, start) -> executeViaPaiza(caseIndex, c, lang, in, exp, start)),
-                new OnlineCompilerEngine("Piston", (c, lang, in, exp, start) -> executeViaPiston(caseIndex, c, lang, in, exp, start))
-        );
+                new OnlineCompilerEngine("Paiza.IO", (c, lang, in, exp, start) -> executeViaPaiza(caseIndex, c, lang, in, exp, start))
+        ));
+        if (includeSelfHostedAsLast && !selfHostedJudge0Urls.isEmpty()) {
+            engines.add(new OnlineCompilerEngine("Self-Hosted AWS Judge0",
+                    (c, lang, in, exp, start) -> executeViaSelfHostedJudge0Cluster(caseIndex, c, lang, in, exp, start)));
+        }
 
         TestCaseExecutionResult lastResult = null;
 
@@ -332,8 +541,8 @@ public class CodeExecutionService {
                         return res;
                     }
 
-                    // Legitimate code compilation error (e.g. syntax error in student code)
-                    if ("COMPILATION_ERROR".equals(res.status())) {
+                    // Legitimate code compilation error (ignore container/OCI infrastructure errors)
+                    if ("COMPILATION_ERROR".equals(res.status()) && !isInfrastructureFailure(res.errorMessage())) {
                         log.info("[Compiler Engine {}] Code has compilation error for case {}: {}", engine.name(), caseIndex, res.errorMessage());
                         return res;
                     }
@@ -479,10 +688,48 @@ public class CodeExecutionService {
     }
 
     // ==========================================
-    // 2. JUDGE0 CE COMPILER ENGINE
+    // 2. JUDGE0 CE COMPILER ENGINE (+ SELF-HOSTED AWS CLUSTER)
     // ==========================================
+    private TestCaseExecutionResult executeViaSelfHostedJudge0Cluster(int caseIndex, String code, String normLang,
+                                                                      String input, String expectedOutput, long overallStartTime) {
+        if (selfHostedJudge0Urls.isEmpty()) {
+            return null;
+        }
+        int totalNodes = selfHostedJudge0Urls.size();
+        int startIdx = Math.floorMod(judge0RoundRobin.getAndIncrement(), totalNodes);
+        TestCaseExecutionResult lastError = null;
+
+        for (int attempt = 0; attempt < totalNodes; attempt++) {
+            String baseUrl = selfHostedJudge0Urls.get((startIdx + attempt) % totalNodes);
+            String endpoint = baseUrl + "/submissions?base64_encoded=false&wait=true";
+            try {
+                log.info("[Self-Hosted Judge0 node {}/{}: {}] Running case {} (lang: {})",
+                        attempt + 1, totalNodes, baseUrl, caseIndex, normLang);
+                TestCaseExecutionResult res = executeViaJudge0Endpoint(
+                        endpoint, selfHostedJudge0Token, "Self-Hosted Judge0",
+                        caseIndex, code, normLang, input, expectedOutput, overallStartTime);
+                if (res != null && (!isInfrastructureFailure(res.errorMessage())
+                        || "ACCEPTED".equals(res.status())
+                        || "WRONG_ANSWER".equals(res.status())
+                        || "TIME_LIMIT_EXCEEDED".equals(res.status()))) {
+                    return res;
+                }
+                lastError = res;
+            } catch (Exception ex) {
+                log.warn("[Self-Hosted Judge0 node {}] failed: {}. Trying next node if available.", baseUrl, ex.getMessage());
+            }
+        }
+        return lastError;
+    }
+
     private TestCaseExecutionResult executeViaJudge0(int caseIndex, String code, String normLang,
                                                     String input, String expectedOutput, long overallStartTime) throws Exception {
+        return executeViaJudge0Endpoint(JUDGE0_API_URL, "", "Judge0", caseIndex, code, normLang, input, expectedOutput, overallStartTime);
+    }
+
+    private TestCaseExecutionResult executeViaJudge0Endpoint(String endpointUrl, String authToken, String label,
+                                                             int caseIndex, String code, String normLang,
+                                                             String input, String expectedOutput, long overallStartTime) throws Exception {
         int languageId = mapLanguageIdForJudge0(normLang);
         String processedCode = "java".equals(normLang) ? normalizeJavaCode(code) : code;
 
@@ -493,21 +740,23 @@ public class CodeExecutionService {
 
         String requestBody = MAPPER.writeValueAsString(payload);
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(JUDGE0_API_URL))
+        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(endpointUrl))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(12))
-                .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
-                .build();
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8));
+        if (authToken != null && !authToken.isBlank()) {
+            reqBuilder.header("X-Auth-Token", authToken);
+        }
 
-        HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> response = HTTP_CLIENT.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         long elapsed = System.currentTimeMillis() - overallStartTime;
 
         if (response.statusCode() != 200 && response.statusCode() != 201) {
             return new TestCaseExecutionResult(
                     caseIndex, input, expectedOutput, "", false,
-                    "RUNTIME_ERROR", elapsed, "Judge0 returned HTTP " + response.statusCode()
+                    "RUNTIME_ERROR", elapsed, label + " returned HTTP " + response.statusCode()
             );
         }
 
@@ -1110,7 +1359,8 @@ public class CodeExecutionService {
             case "gcc":
             case "clang":
             case "cpp":
-            case "c++": {
+            case "c++":
+            case "g++": {
                 boolean isCpp = language.contains("++") || language.equals("cpp");
                 Path sourceFile = dir.resolve(isCpp ? "solution.cpp" : "solution.c");
                 Files.writeString(sourceFile, code, StandardCharsets.UTF_8);
@@ -1119,8 +1369,24 @@ public class CodeExecutionService {
 
                 String compiler = findCCompiler();
                 if (compiler == null) {
-                    log.info("Local C compiler not found; will use online execution engine.");
+                    log.info("Local C/C++ compiler not found; will use online execution engine.");
                     return null;
+                }
+                if (isCpp) {
+                    // Use g++ / clang++ for C++ so libstdc++ / libc++ is linked properly
+                    File cFile = new File(compiler);
+                    String binName = cFile.getName().toLowerCase();
+                    String cppBin = binName.contains("clang")
+                            ? (isWindows ? "clang++.exe" : "clang++")
+                            : (isWindows ? "g++.exe" : "g++");
+                    if (cFile.getParentFile() != null) {
+                        File candidate = new File(cFile.getParentFile(), cppBin);
+                        if (candidate.exists()) {
+                            compiler = candidate.getAbsolutePath();
+                        }
+                    } else {
+                        compiler = cppBin;
+                    }
                 }
 
                 List<String> compileCmd = new ArrayList<>();
@@ -1243,25 +1509,30 @@ public class CodeExecutionService {
     }
 
     private Future<String> captureStreamAsync(InputStream is) {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        Future<String> future = executor.submit(() -> {
+        return STREAM_READER_POOL.submit(() -> {
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[1024];
+            byte[] buffer = new byte[4096];
             int read;
             int total = 0;
+            boolean truncated = false;
             while ((read = is.read(buffer)) != -1) {
-                if (total + read > MAX_OUTPUT_BYTES) {
-                    baos.write(buffer, 0, MAX_OUTPUT_BYTES - total);
-                    baos.write("\n... [output truncated]".getBytes(StandardCharsets.UTF_8));
-                    break;
+                if (!truncated) {
+                    if (total + read > MAX_OUTPUT_BYTES) {
+                        int remaining = MAX_OUTPUT_BYTES - total;
+                        if (remaining > 0) {
+                            baos.write(buffer, 0, remaining);
+                        }
+                        baos.write("\n... [output truncated]".getBytes(StandardCharsets.UTF_8));
+                        truncated = true;
+                    } else {
+                        baos.write(buffer, 0, read);
+                        total += read;
+                    }
                 }
-                baos.write(buffer, 0, read);
-                total += read;
+                // Keep draining stream even after truncation to prevent OS pipe deadlock
             }
             return baos.toString(StandardCharsets.UTF_8);
         });
-        executor.shutdown();
-        return future;
     }
 
     private Path createExecutionTempDir() throws IOException {

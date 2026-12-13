@@ -3252,8 +3252,8 @@ export default function ExamTake() {
           )}
           <span className="text-sm text-slate-300 hidden sm:inline">{answeredCount} answered</span>
 
-          {/* Student voluntary exit button: Save & Exit for class, Terminate for formal exams */}
-          {session?.isClass ? (
+          {/* Student voluntary exit button: Save & Exit for class */}
+          {session?.isClass && (
             <button
               type="button"
               onClick={() => setShowTerminateConfirm(true)}
@@ -3262,16 +3262,6 @@ export default function ExamTake() {
             >
               <span>💾</span>
               <span>Save and Exit</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowTerminateConfirm(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-950/80 hover:bg-rose-900 border border-rose-500/60 text-rose-200 transition shadow-xs cursor-pointer active:scale-98"
-              title="Terminate without submitting. Attempt will be marked as Incomplete, allowing you to re-take or resume later."
-            >
-              <span>🚪</span>
-              <span>Terminate Exam</span>
             </button>
           )}
         </div>

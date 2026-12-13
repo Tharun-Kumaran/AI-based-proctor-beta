@@ -615,10 +615,6 @@ public class StudentExamService {
                     .orElse(null);
 
             if (answer != null) {
-                // Once an MCQ question is completed by student, it cannot be attempted or modified again
-                if (answer.getSelectedOption() != null && req.selectedOption() != null && !answer.getSelectedOption().equals(req.selectedOption())) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "Question " + req.questionId() + " has already been completed and locked. It cannot be modified or attempted again.");
-                }
                 // For coding questions, only lock if test cases were all passed and finalized
                 boolean isCodingLocked = Boolean.TRUE.equals(answer.getIsFinalized()) ||
                         Boolean.TRUE.equals(answer.getIsCorrect()) ||

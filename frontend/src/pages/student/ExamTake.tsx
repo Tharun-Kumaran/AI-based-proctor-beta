@@ -2230,10 +2230,6 @@ export default function ExamTake() {
   }, [session, q, logEvent]);
 
   async function selectOption(questionId: number, optionIndex: number) {
-    if (answers[questionId] !== undefined) {
-      // Completed question is locked — cannot be re-attempted or modified
-      return;
-    }
     setAnswers((prev) => ({ ...prev, [questionId]: optionIndex }));
     if (!session) return;
     try {
@@ -3282,12 +3278,10 @@ export default function ExamTake() {
             : ""
         }`}
       >
-        {/* Completed Question Banner (Locked - cannot redo) */}
+        {/* Completed Question Banner (Locked - coding questions only; MCQs remain editable until submit) */}
         {(() => {
           const isCoding = String(q.questionType).toUpperCase() === "CODING";
-          const isCompleted = isCoding
-            ? lockedCodingQuestions.has(q.questionId)
-            : answers[q.questionId] !== undefined;
+          const isCompleted = isCoding && lockedCodingQuestions.has(q.questionId);
 
           if (!isCompleted) return null;
 
@@ -3493,16 +3487,13 @@ export default function ExamTake() {
             <div className="space-y-2">
               {[q.optionA, q.optionB, q.optionC, q.optionD].map((opt, idx) => {
                 const isSelected = answers[q.questionId] === idx;
-                const isLocked = answers[q.questionId] !== undefined;
                 return (
                   <label
                     key={idx}
-                    className={`flex items-center justify-between border rounded-md px-3.5 py-2.5 transition-all ${
+                    className={`flex items-center justify-between border rounded-md px-3.5 py-2.5 transition-all cursor-pointer ${
                       isSelected
                         ? "border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-500"
-                        : isLocked
-                        ? "border-slate-200 bg-slate-50 text-slate-400 opacity-60 cursor-not-allowed"
-                        : "border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                        : "border-slate-200 hover:bg-slate-50 text-slate-700"
                     }`}
                   >
                     <div className="flex items-center gap-3">
@@ -3510,15 +3501,14 @@ export default function ExamTake() {
                         type="radio"
                         name={`q-${q.questionId}`}
                         checked={isSelected}
-                        disabled={isLocked}
                         onChange={() => selectOption(q.questionId, idx)}
-                        className={isLocked ? "cursor-not-allowed" : "cursor-pointer"}
+                        className="cursor-pointer"
                       />
                       <span className="text-sm">{opt}</span>
                     </div>
                     {isSelected && (
                       <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                        <span>🔒</span> Submitted (Locked)
+                        <span>✓</span> Attended
                       </span>
                     )}
                   </label>
@@ -3584,7 +3574,7 @@ export default function ExamTake() {
                     <button
                       type="button"
                       onClick={() => handleSubmit()}
-                      disabled={submitting || (!isCurrentLocked && (!isCurrentCoding || !hasPassedCases))}
+                      disabled={submitting || (isCurrentCoding && !isCurrentLocked && !hasPassedCases)}
                       className="px-6 py-2 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-40 text-white rounded-md text-sm font-bold shadow-md transition-all cursor-pointer flex items-center gap-1.5"
                       title={allCompleted ? "All questions submitted! Finish and conclude session." : "Submit and finish session"}
                     >
@@ -3653,7 +3643,7 @@ export default function ExamTake() {
             <div className="flex items-center gap-3 text-xs font-semibold flex-wrap">
               <span className="flex items-center gap-1.5 text-emerald-300">
                 <span className="w-3 h-3 rounded bg-green-600 inline-block border border-green-400" />
-                Green = Completed (Locked 🔒)
+                Green = Attended / Completed
               </span>
               <span className="flex items-center gap-1.5 text-blue-300">
                 <span className="w-3 h-3 rounded bg-blue-600 inline-block border border-blue-400" />
@@ -3751,16 +3741,26 @@ export default function ExamTake() {
                         </div>
                       </td>
 
-                      {/* Col 3: Completed means green color box incomplete means blue color box */}
+                      {/* Col 3: Completed/Attended means green color box, incomplete means blue color box */}
                       <td className="py-3.5 px-4 text-center align-middle">
                         {isAnswered ? (
-                          <div
-                            className="w-full bg-green-600 text-white font-bold py-2.5 px-3 rounded-xl text-center shadow-xs flex items-center justify-center gap-1.5"
-                            title="Completed & Locked: You cannot re-attempt this question"
-                          >
-                            <span>✓</span>
-                            <span>Completed (Locked 🔒)</span>
-                          </div>
+                          isCoding ? (
+                            <div
+                              className="w-full bg-green-600 text-white font-bold py-2.5 px-3 rounded-xl text-center shadow-xs flex items-center justify-center gap-1.5"
+                              title="Completed & Locked: You cannot re-attempt this question"
+                            >
+                              <span>✓</span>
+                              <span>Completed (Locked 🔒)</span>
+                            </div>
+                          ) : (
+                            <div
+                              className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 px-3 rounded-xl text-center shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                              title="Attended: Click to review or change your answer before submitting"
+                            >
+                              <span>✓</span>
+                              <span>Attended</span>
+                            </div>
+                          )
                         ) : (
                           <div
                             className="w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold py-2.5 px-3 rounded-xl text-center shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"

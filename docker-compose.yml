@@ -53,6 +53,10 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost,https://localhost:443,https://*.vercel.app,http://localhost:5173}
       REQUIRE_HTTPS: ${REQUIRE_HTTPS:-true}
       AI_SERVICE_URL: http://ai-service:8000
+      SELF_HOSTED_JUDGE0_URLS: ${SELF_HOSTED_JUDGE0_URLS:-}
+      SELF_HOSTED_JUDGE0_TOKEN: ${SELF_HOSTED_JUDGE0_TOKEN:-}
+      PREFER_SELF_HOSTED_JUDGE0: ${PREFER_SELF_HOSTED_JUDGE0:-true}
+      MAX_CONCURRENT_EXECUTIONS: ${MAX_CONCURRENT_EXECUTIONS:-60}
     ports:
       - "8080:8080"
     volumes:

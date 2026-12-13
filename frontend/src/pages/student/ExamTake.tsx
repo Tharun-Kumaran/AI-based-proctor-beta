@@ -3569,18 +3569,26 @@ export default function ExamTake() {
                     </button>
                   )}
 
-                  {/* If all questions completed (strictly required for class sessions), allow Final Class/Exam Submission */}
-                  {(session?.isClass ? allCompleted : (allCompleted || current === questions.length - 1)) && (
+                  {/* Only allow Final Class/Exam Submission when ALL questions have been attended/completed */}
+                  {allCompleted && (
                     <button
                       type="button"
                       onClick={() => handleSubmit()}
-                      disabled={submitting || (isCurrentCoding && !isCurrentLocked && !hasPassedCases)}
+                      disabled={submitting}
                       className="px-6 py-2 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-40 text-white rounded-md text-sm font-bold shadow-md transition-all cursor-pointer flex items-center gap-1.5"
-                      title={allCompleted ? "All questions submitted! Finish and conclude session." : "Submit and finish session"}
+                      title="All questions attended! Finish and conclude session."
                     >
                       <span>🏁</span>
                       <span>{submitting ? "Finishing…" : session?.isClass ? "Submit Entire Observation" : "Submit Entire Exam"}</span>
                     </button>
+                  )}
+
+                  {/* Informational tip on last question if not all questions are attended yet */}
+                  {!allCompleted && current === questions.length - 1 && (!isCurrentCoding || isCurrentLocked || hasPassedCases) && (
+                    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-md font-medium flex items-center gap-1.5">
+                      <span>💡</span>
+                      <span>Attend all {questions.length} questions to unlock Submit ({answeredCount}/{questions.length} attended)</span>
+                    </div>
                   )}
 
                   {/* Informational tip if question cannot be submitted yet */}

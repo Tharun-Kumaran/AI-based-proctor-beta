@@ -20,6 +20,7 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     autoDeploy: true
+    healthCheckPath: /actuator/health
     envVars:
       - key: JAVA_OPTS
         value: "-Xms128m -Xmx320m -XX:+UseSerialGC"

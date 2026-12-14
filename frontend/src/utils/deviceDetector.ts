@@ -74,11 +74,15 @@ export function checkIsMobileDevice(): DeviceCheckResult {
   const maxScreenDimension = Math.max(screenWidth, screenHeight);
   const webglRenderer = getWebGLRenderer();
 
-  // Physical desktop/laptop check: allow Windows/macOS/Linux/ChromeOS devices with a mouse/trackpad
-  // (minScreenDimension >= 480 & maxScreenDimension >= 800 accounts for 1366x768 or 1080p laptops at 125%-150% Windows DPI scaling)
+  // Physical desktop/laptop check:
+  // - Windows NT is never spoofed by Android/iOS "Desktop site" mode, so allow Windows even if a 2-in-1/touchpad driver hides `finePointer`.
+  // - macOS/Linux/ChromeOS require `finePointer` (Android "Desktop site" spoofs X11/Linux; iPad "Desktop site" is caught by Check #5).
+  // - minScreenDimension >= 480 & maxScreenDimension >= 800 accounts for 1366x768 or 1080p laptops at 125%-150% Windows DPI scaling.
   const isPhysicalDesktopOrLaptop =
-    (isWindowsDesktop || isMacDesktop || isLinuxDesktop || isChromeOs) &&
-    finePointer &&
+    (
+      isWindowsDesktop ||
+      ((isMacDesktop || isLinuxDesktop || isChromeOs) && finePointer)
+    ) &&
     minScreenDimension >= 480 &&
     maxScreenDimension >= 800;
 

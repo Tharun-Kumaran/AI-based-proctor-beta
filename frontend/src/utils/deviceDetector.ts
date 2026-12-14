@@ -71,9 +71,16 @@ export function checkIsMobileDevice(): DeviceCheckResult {
   const availWidth = window.screen?.availWidth || screenWidth;
   const availHeight = window.screen?.availHeight || screenHeight;
   const minScreenDimension = Math.min(screenWidth, screenHeight);
+  const maxScreenDimension = Math.max(screenWidth, screenHeight);
   const webglRenderer = getWebGLRenderer();
 
-  const isPhysicalDesktopOrLaptop = (isWindowsDesktop || isMacDesktop || isLinuxDesktop || isChromeOs) && finePointer && minScreenDimension >= 600;
+  // Physical desktop/laptop check: allow Windows/macOS/Linux/ChromeOS devices with a mouse/trackpad
+  // (minScreenDimension >= 480 & maxScreenDimension >= 800 accounts for 1366x768 or 1080p laptops at 125%-150% Windows DPI scaling)
+  const isPhysicalDesktopOrLaptop =
+    (isWindowsDesktop || isMacDesktop || isLinuxDesktop || isChromeOs) &&
+    finePointer &&
+    minScreenDimension >= 480 &&
+    maxScreenDimension >= 800;
 
   const details = {
     userAgent: ua,
@@ -172,7 +179,7 @@ export function checkIsMobileDevice(): DeviceCheckResult {
   }
 
   // 7. Portrait phone aspect ratio with touch (Phones are 19:9 / 20:9: screen height is much larger than width)
-  const isTallPortraitPhone = availHeight / availWidth >= 1.6 && hasTouchEvents;
+  const isTallPortraitPhone = !isPhysicalDesktopOrLaptop && availHeight / availWidth >= 1.6 && hasTouchEvents;
   if (isTallPortraitPhone) {
     return {
       isMobile: true,
@@ -181,8 +188,9 @@ export function checkIsMobileDevice(): DeviceCheckResult {
     };
   }
 
-  // 8. Mobile orientation properties with touch
-  if (hasTouchEvents && (window.orientation !== undefined || "orientation" in screen) && (coarsePointer || anyCoarsePointer)) {
+  // 8. Legacy mobile window.orientation property with touch
+  // Do NOT check `"orientation" in screen` because modern desktop browsers always implement the Screen Orientation API.
+  if (!isPhysicalDesktopOrLaptop && hasTouchEvents && typeof (window as any).orientation !== "undefined" && (coarsePointer || anyCoarsePointer)) {
     return {
       isMobile: true,
       reason: "Mobile hardware orientation sensor and touch display detected.",
@@ -200,7 +208,8 @@ export function checkIsMobileDevice(): DeviceCheckResult {
   }
 
   // 10. Small physical screen with touch enabled (< 800px min dimension)
-  if (hasTouchEvents && minScreenDimension < 800) {
+  // Do NOT block physical laptops (e.g. 1366x768 or 1080p at 150% Windows DPI scaling where screen.height reports 720)
+  if (!isPhysicalDesktopOrLaptop && hasTouchEvents && minScreenDimension < 800) {
     return {
       isMobile: true,
       reason: "Physical smartphone display dimensions detected with touch interface.",

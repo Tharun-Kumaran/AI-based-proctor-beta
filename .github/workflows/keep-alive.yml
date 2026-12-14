@@ -18,4 +18,4 @@ jobs:
             echo "BETA_BACKEND_URL repository variable is not set yet. Skipping ping."
             exit 0
           fi
-          curl -fsS --max-time 60 "${BACKEND_URL}/actuator/health" || true
+          curl -fsS --max-time 60 "${BACKEND_URL}/api/exams/time" || true
